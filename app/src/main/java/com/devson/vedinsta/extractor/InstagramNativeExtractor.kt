@@ -307,7 +307,10 @@ object InstagramNativeExtractor {
         cookies: Map<String, String>,
         userAgent: String? = null,
         appId: String? = null,
-        timeoutSeconds: Int = 15
+        timeoutSeconds: Int = 15,
+        forceUserAgent: Boolean = false,
+        isAjax: Boolean = false,
+        recordSuspensionOn429: Boolean = true
     ): String {
         val url = URL(urlStr)
         val conn = url.openConnection() as HttpURLConnection
@@ -326,7 +329,9 @@ object InstagramNativeExtractor {
         val customViewportWidth = prefs?.getString("viewport_width", "") ?: ""
         val customAppId = prefs?.getString("custom_ig_app_id", "") ?: ""
 
-        val finalUserAgent = if (!savedUA.isNullOrBlank()) {
+        val finalUserAgent = if (forceUserAgent && !userAgent.isNullOrBlank()) {
+            userAgent
+        } else if (!savedUA.isNullOrBlank()) {
             savedUA
         } else if (!userAgent.isNullOrBlank()) {
             userAgent
@@ -353,27 +358,38 @@ object InstagramNativeExtractor {
         val finalAsbdId = if (customXAsbdId.isNotEmpty()) customXAsbdId else "198387"
         conn.setRequestProperty("X-ASBD-ID", finalAsbdId)
 
-        val finalViewportWidth = if (customViewportWidth.isNotEmpty()) customViewportWidth else "1080"
-        conn.setRequestProperty("Viewport-Width", finalViewportWidth)
+        val isNativeMobileAppUa = finalUserAgent.startsWith("Instagram ", ignoreCase = true)
+        if (!isNativeMobileAppUa) {
+            val finalViewportWidth = if (customViewportWidth.isNotEmpty()) customViewportWidth else "1080"
+            conn.setRequestProperty("Viewport-Width", finalViewportWidth)
 
-        // Meta-Headers (Sec-Ch-Ua, Sec-Ch-Ua-Mobile, Sec-Ch-Ua-Platform)
-        val isMobile = finalUserAgent.contains("Mobile", ignoreCase = true) || finalUserAgent.contains("Android", ignoreCase = true)
-        val platform = when {
-            finalUserAgent.contains("Windows", ignoreCase = true) -> "\"Windows\""
-            finalUserAgent.contains("Macintosh", ignoreCase = true) || finalUserAgent.contains("OS X", ignoreCase = true) -> "\"macOS\""
-            finalUserAgent.contains("Android", ignoreCase = true) -> "\"Android\""
-            finalUserAgent.contains("iPhone", ignoreCase = true) || finalUserAgent.contains("iPad", ignoreCase = true) -> "\"iOS\""
-            else -> "\"Android\""
-        }
-        conn.setRequestProperty("Sec-Ch-Ua-Mobile", if (isMobile) "?1" else "?0")
-        conn.setRequestProperty("Sec-Ch-Ua-Platform", platform)
+            // Meta-Headers (Sec-Ch-Ua, Sec-Ch-Ua-Mobile, Sec-Ch-Ua-Platform)
+            val isMobile = finalUserAgent.contains("Mobile", ignoreCase = true) || finalUserAgent.contains("Android", ignoreCase = true)
+            val platform = when {
+                finalUserAgent.contains("Windows", ignoreCase = true) -> "\"Windows\""
+                finalUserAgent.contains("Macintosh", ignoreCase = true) || finalUserAgent.contains("OS X", ignoreCase = true) -> "\"macOS\""
+                finalUserAgent.contains("Android", ignoreCase = true) -> "\"Android\""
+                finalUserAgent.contains("iPhone", ignoreCase = true) || finalUserAgent.contains("iPad", ignoreCase = true) -> "\"iOS\""
+                else -> "\"Android\""
+            }
+            conn.setRequestProperty("Sec-Ch-Ua-Mobile", if (isMobile) "?1" else "?0")
+            conn.setRequestProperty("Sec-Ch-Ua-Platform", platform)
 
-        var chromeVersion = "120"
-        val chromeRegex = Regex("Chrome/(\\d+)")
-        chromeRegex.find(finalUserAgent)?.let {
-            chromeVersion = it.groupValues[1]
+            var chromeVersion = "120"
+            val chromeRegex = Regex("Chrome/(\\d+)")
+            chromeRegex.find(finalUserAgent)?.let {
+                chromeVersion = it.groupValues[1]
+            }
+            conn.setRequestProperty("Sec-Ch-Ua", "\"Not_A Brand\";v=\"8\", \"Chromium\";v=\"$chromeVersion\", \"Google Chrome\";v=\"$chromeVersion\"")
         }
-        conn.setRequestProperty("Sec-Ch-Ua", "\"Not_A Brand\";v=\"8\", \"Chromium\";v=\"$chromeVersion\", \"Google Chrome\";v=\"$chromeVersion\"")
+
+        if (isAjax) {
+            conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            conn.setRequestProperty("Sec-Fetch-Dest", "empty")
+            conn.setRequestProperty("Sec-Fetch-Mode", "cors")
+            conn.setRequestProperty("Sec-Fetch-Site", "same-origin")
+            conn.setRequestProperty("Origin", "https://www.instagram.com")
+        }
 
         // App Fingerprinting claim header
         val savedClaim = securePrefs?.getXIgWwwClaim() ?: "0"
@@ -391,7 +407,7 @@ object InstagramNativeExtractor {
         // 429 Too Many Requests Backoff
         if (responseCode == 429) {
             val overshadowRateLimit = prefs?.getBoolean("overshadow_rate_limit", false) ?: false
-            if (!overshadowRateLimit) {
+            if (recordSuspensionOn429 && !overshadowRateLimit) {
                 securePrefs?.saveSuspensionExpiry(System.currentTimeMillis() + 15 * 60 * 1000L)
             }
             throw InstagramRateLimitException("Too many downloads at once! Instagram has asked us to slow down. Vedinsta will pause downloads for 15 minutes to keep your account safe.")
@@ -682,4 +698,4 @@ object InstagramNativeExtractor {
             }
         }
     }
-}
+}

@@ -5,6 +5,7 @@ import com.devson.vedinsta.model.MediaQuality
 import com.devson.vedinsta.model.ThumbnailQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -130,40 +131,50 @@ object InstagramStoryExtractor {
         // 1. Direct Single Story Lookup via media info endpoint if storyId is numeric
         val targetStoryId = storyInfo.storyId
         if (!targetStoryId.isNullOrEmpty() && targetStoryId.all { it.isDigit() }) {
-            try {
-                val mediaInfoUrl = "https://i.instagram.com/api/v1/media/$targetStoryId/info/"
-                val mediaInfoStr = InstagramNativeExtractor.performGetRequest(
-                    urlStr = mediaInfoUrl,
-                    cookies = cookies,
-                    userAgent = userAgent,
-                    appId = appId,
-                    timeoutSeconds = timeoutSeconds
-                )
-                val mediaInfoJson = JSONObject(mediaInfoStr)
-                val items = mediaInfoJson.optJSONArray("items")
-                if (items != null && items.length() > 0) {
-                    val mediaList = InstagramNativeExtractor.parseItems(
-                        data = mediaInfoJson,
-                        userQualityPreference = userQualityPreference,
-                        thumbnailQualityPreference = thumbnailQualityPreference
+            val mediaInfoAttempts = listOf(
+                Triple("https://www.instagram.com/api/v1/media/$targetStoryId/info/", userAgent, Pair(false, true)),
+                Triple("https://i.instagram.com/api/v1/media/$targetStoryId/info/", MOBILE_USER_AGENT, Pair(true, false))
+            )
+            for ((mediaInfoUrl, ua, flags) in mediaInfoAttempts) {
+                try {
+                    val mediaInfoStr = InstagramNativeExtractor.performGetRequest(
+                        urlStr = mediaInfoUrl,
+                        cookies = cookies,
+                        userAgent = ua,
+                        appId = appId,
+                        timeoutSeconds = timeoutSeconds,
+                        forceUserAgent = flags.first,
+                        isAjax = flags.second,
+                        recordSuspensionOn429 = false
                     )
-                    val ownerUsername = items.getJSONObject(0).optJSONObject("user")?.optString("username")
-                        ?: storyInfo.username ?: "unknown"
+                    if (isHtmlResponse(mediaInfoStr)) {
+                        Log.w(TAG, "media info returned HTML from $mediaInfoUrl")
+                        continue
+                    }
+                    val mediaInfoJson = JSONObject(mediaInfoStr)
+                    val items = mediaInfoJson.optJSONArray("items")
+                    if (items != null && items.length() > 0) {
+                        val mediaList = InstagramNativeExtractor.parseItems(
+                            data = mediaInfoJson,
+                            userQualityPreference = userQualityPreference,
+                            thumbnailQualityPreference = thumbnailQualityPreference
+                        )
+                        val ownerUsername = items.getJSONObject(0).optJSONObject("user")?.optString("username")
+                            ?: storyInfo.username ?: "unknown"
 
-                    return@withContext JSONObject().apply {
-                        put("status", "success")
-                        put("username", ownerUsername)
-                        put("caption", "Story by @$ownerUsername")
-                        put("media", mediaList)
-                        put("media_count", mediaList.length())
-                        put("shortcode", targetStoryId)
-                        put("clean_url", storyInfo.cleanUrl)
-                    }.toString()
+                        return@withContext JSONObject().apply {
+                            put("status", "success")
+                            put("username", ownerUsername)
+                            put("caption", "Story by @$ownerUsername")
+                            put("media", mediaList)
+                            put("media_count", mediaList.length())
+                            put("shortcode", targetStoryId)
+                            put("clean_url", storyInfo.cleanUrl)
+                        }.toString()
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "Direct story media info lookup failed at $mediaInfoUrl for $targetStoryId: ${e.message}")
                 }
-            } catch (e: InstagramRateLimitException) {
-                throw e
-            } catch (e: Exception) {
-                Log.d(TAG, "Direct story media info lookup failed for $targetStoryId: ${e.message}, falling back to reel feed")
             }
         }
 
@@ -179,24 +190,84 @@ object InstagramStoryExtractor {
         if (targetId.isNullOrEmpty()) {
             return@withContext JSONObject().apply {
                 put("status", "error")
-                put("message", "Could not parse Instagram story account or highlight ID from link.")
+                put("message", "Could not resolve Instagram story account or highlight ID from link.")
             }.toString()
         }
 
         try {
-            val apiUrl = "https://i.instagram.com/api/v1/feed/reels_media/?reel_ids=$targetId"
-            val responseStr = InstagramNativeExtractor.performGetRequest(
-                urlStr = apiUrl,
-                cookies = cookies,
-                userAgent = userAgent,
-                appId = appId,
-                timeoutSeconds = timeoutSeconds
+            val isHighlight = targetId.startsWith("highlight:")
+            val storyFeedAttempts = mutableListOf(
+                Triple("https://www.instagram.com/api/v1/feed/reels_media/?reel_ids=$targetId", userAgent, Pair(false, true)),
+                Triple("https://i.instagram.com/api/v1/feed/reels_media/?reel_ids=$targetId", MOBILE_USER_AGENT, Pair(true, false))
             )
+            if (!isHighlight && targetId.all { it.isDigit() }) {
+                storyFeedAttempts.add(
+                    Triple("https://i.instagram.com/api/v1/feed/user/$targetId/story/", MOBILE_USER_AGENT, Pair(true, false))
+                )
+            }
 
-            val data = JSONObject(responseStr)
+            var data: JSONObject? = null
+            var lastRateLimit: InstagramRateLimitException? = null
+            var lastHttpError: HTTPException? = null
+            var lastErrorMsg: String? = null
+
+            for ((apiUrl, ua, flags) in storyFeedAttempts) {
+                try {
+                    val responseStr = InstagramNativeExtractor.performGetRequest(
+                        urlStr = apiUrl,
+                        cookies = cookies,
+                        userAgent = ua,
+                        appId = appId,
+                        timeoutSeconds = timeoutSeconds,
+                        forceUserAgent = flags.first,
+                        isAjax = flags.second,
+                        recordSuspensionOn429 = false
+                    )
+                    if (isHtmlResponse(responseStr)) {
+                        Log.w(TAG, "Story API returned HTML from $apiUrl, trying next fallback")
+                        lastErrorMsg = "Instagram returned HTML instead of story JSON"
+                        continue
+                    }
+                    val parsed = JSONObject(responseStr)
+                    if (parsed.optString("status") == "fail") {
+                        lastErrorMsg = parsed.optString("message", "Instagram story API failed")
+                        Log.w(TAG, "Story API returned fail from $apiUrl: $lastErrorMsg")
+                        continue
+                    }
+                    data = parsed
+                    break
+                } catch (e: InstagramRateLimitException) {
+                    lastRateLimit = e
+                    Log.w(TAG, "Rate limit hit at $apiUrl, trying next fallback")
+                } catch (e: HTTPException) {
+                    lastHttpError = e
+                    Log.w(TAG, "HTTP ${e.statusCode} at $apiUrl: ${e.message}")
+                } catch (e: Exception) {
+                    lastErrorMsg = e.message
+                    Log.w(TAG, "Story API failed at $apiUrl: ${e.message}")
+                }
+            }
+
+            if (data == null) {
+                if (lastRateLimit != null && lastHttpError == null && lastErrorMsg == null) {
+                    throw lastRateLimit
+                }
+                if (lastHttpError != null) {
+                    throw lastHttpError
+                }
+                if (lastRateLimit != null) {
+                    throw lastRateLimit
+                }
+                return@withContext JSONObject().apply {
+                    put("status", "error")
+                    put("message", lastErrorMsg ?: "Failed to fetch story data from Instagram.")
+                }.toString()
+            }
+
             val reelsObj = data.optJSONObject("reels")
             val reelKey = targetId.removePrefix("highlight:")
-            val reelData = reelsObj?.optJSONObject(targetId)
+            val reelData = data.optJSONObject("reel")
+                ?: reelsObj?.optJSONObject(targetId)
                 ?: reelsObj?.optJSONObject(reelKey)
                 ?: reelsObj?.keys()?.asSequence()?.firstOrNull()?.let { reelsObj.optJSONObject(it) }
                 ?: data.optJSONArray("reels_media")?.optJSONObject(0)
@@ -294,6 +365,47 @@ object InstagramStoryExtractor {
         }
     }
 
+    private fun isHtmlResponse(body: String): Boolean {
+        val trimmed = body.trimStart()
+        return trimmed.startsWith("<") || trimmed.startsWith("<!DOCTYPE", ignoreCase = true)
+    }
+
+    private fun resolveUserIdFromPublicWebpage(username: String): String? {
+        try {
+            val request = Request.Builder()
+                .url("https://www.instagram.com/$username/")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+                .get()
+                .build()
+
+            UnauthenticatedNetworkModule.okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Public profile HTML returned HTTP ${response.code} for @$username")
+                    return null
+                }
+                val html = response.body?.string() ?: return null
+                val escapedUsername = Regex.escape(username)
+                val patterns = listOf(
+                    Regex(""""profilePage_(\d+)""""),
+                    Regex(""""user_id"\s*:\s*"(\d+)""""),
+                    Regex(""""props"\s*:\s*\{\s*"id"\s*:\s*"(\d+)""""),
+                    Regex(""""id"\s*:\s*"(\d+)"\s*,\s*"username"\s*:\s*"$escapedUsername"""", RegexOption.IGNORE_CASE),
+                    Regex(""""username"\s*:\s*"$escapedUsername"[^}]{0,200}"id"\s*:\s*"(\d+)"""", RegexOption.IGNORE_CASE)
+                )
+                for (pattern in patterns) {
+                    val match = pattern.find(html)
+                    val id = match?.groupValues?.getOrNull(1)
+                    if (!id.isNullOrEmpty() && id.all { it.isDigit() }) {
+                        return id
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Public profile HTML lookup failed for @$username: ${e.message}")
+        }
+        return null
+    }
+
     private fun resolveUserIdFromUsername(
         username: String,
         cookies: Map<String, String>,
@@ -305,44 +417,103 @@ object InstagramStoryExtractor {
             return username
         }
 
+        // 1. Unauthenticated webpage HTML lookup (avoids account rate limits and 429 on web_profile_info)
+        resolveUserIdFromPublicWebpage(username)?.let { return it }
+
+        var lastRateLimit: InstagramRateLimitException? = null
+
+        // 2. Web AJAX web_profile_info on www.instagram.com
         try {
-            val apiUrl = "https://i.instagram.com/api/v1/users/web_profile_info/?username=$username"
-            val responseStr = InstagramNativeExtractor.performGetRequest(apiUrl, cookies, userAgent, appId, timeoutSeconds)
-            val json = JSONObject(responseStr)
-            val userId = json.optJSONObject("data")?.optJSONObject("user")?.optString("id")
-            if (!userId.isNullOrEmpty()) {
-                return userId
+            val apiUrl = "https://www.instagram.com/api/v1/users/web_profile_info/?username=$username"
+            val responseStr = InstagramNativeExtractor.performGetRequest(
+                urlStr = apiUrl,
+                cookies = cookies,
+                userAgent = userAgent,
+                appId = appId,
+                timeoutSeconds = timeoutSeconds,
+                isAjax = true,
+                recordSuspensionOn429 = false
+            )
+            if (!isHtmlResponse(responseStr)) {
+                val json = JSONObject(responseStr)
+                val userId = json.optJSONObject("data")?.optJSONObject("user")?.optString("id")
+                if (!userId.isNullOrEmpty()) {
+                    return userId
+                }
             }
         } catch (e: InstagramRateLimitException) {
-            throw e
+            lastRateLimit = e
+            Log.w(TAG, "web_profile_info hit 429 for @$username, trying search fallbacks")
         } catch (e: Exception) {
             Log.w(TAG, "web_profile_info failed for @$username: ${e.message}")
         }
 
+        // 3. Web topsearch on www.instagram.com
+        try {
+            val topSearchUrl = "https://www.instagram.com/web/search/topsearch/?query=$username"
+            val responseStr = InstagramNativeExtractor.performGetRequest(
+                urlStr = topSearchUrl,
+                cookies = cookies,
+                userAgent = userAgent,
+                appId = appId,
+                timeoutSeconds = timeoutSeconds,
+                isAjax = true,
+                recordSuspensionOn429 = false
+            )
+            if (!isHtmlResponse(responseStr)) {
+                val json = JSONObject(responseStr)
+                val users = json.optJSONArray("users")
+                if (users != null) {
+                    for (i in 0 until users.length()) {
+                        val userObj = users.optJSONObject(i)?.optJSONObject("user")
+                        if (userObj?.optString("username")?.equals(username, ignoreCase = true) == true) {
+                            val pk = userObj.optString("pk")
+                            if (pk.isNotEmpty()) return pk
+                        }
+                    }
+                }
+            }
+        } catch (e: InstagramRateLimitException) {
+            lastRateLimit = e
+            Log.w(TAG, "topsearch hit 429 for @$username")
+        } catch (e: Exception) {
+            Log.w(TAG, "topsearch failed for @$username: ${e.message}")
+        }
+
+        // 4. Mobile users/search on i.instagram.com
         try {
             val searchUrl = "https://i.instagram.com/api/v1/users/search/?q=$username"
             val responseStr = InstagramNativeExtractor.performGetRequest(
                 urlStr = searchUrl,
                 cookies = cookies,
-                userAgent = userAgent ?: MOBILE_USER_AGENT,
+                userAgent = MOBILE_USER_AGENT,
                 appId = appId,
-                timeoutSeconds = timeoutSeconds
+                timeoutSeconds = timeoutSeconds,
+                forceUserAgent = true,
+                recordSuspensionOn429 = false
             )
-            val json = JSONObject(responseStr)
-            val users = json.optJSONArray("users")
-            if (users != null) {
-                for (i in 0 until users.length()) {
-                    val userObj = users.optJSONObject(i)?.optJSONObject("user")
-                    if (userObj?.optString("username")?.equals(username, ignoreCase = true) == true) {
-                        val pk = userObj.optString("pk")
-                        if (pk.isNotEmpty()) return pk
+            if (!isHtmlResponse(responseStr)) {
+                val json = JSONObject(responseStr)
+                val users = json.optJSONArray("users")
+                if (users != null) {
+                    for (i in 0 until users.length()) {
+                        val userObj = users.optJSONObject(i)?.optJSONObject("user")
+                            ?: users.optJSONObject(i)
+                        if (userObj?.optString("username")?.equals(username, ignoreCase = true) == true) {
+                            val pk = userObj.optString("pk")
+                            if (pk.isNotEmpty()) return pk
+                        }
                     }
                 }
             }
         } catch (e: InstagramRateLimitException) {
-            throw e
+            lastRateLimit = e
         } catch (e: Exception) {
             Log.w(TAG, "users/search failed for @$username: ${e.message}")
+        }
+
+        if (lastRateLimit != null) {
+            throw lastRateLimit
         }
 
         return null
