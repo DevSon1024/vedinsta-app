@@ -1,11 +1,15 @@
 package com.devson.vedinsta.ui.screen
 
 import android.R
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -24,12 +28,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
+import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.database.DownloadedPost
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.livedata.observeAsState
@@ -43,12 +49,14 @@ import com.devson.vedinsta.viewmodel.MainViewModel
 import java.io.File
 import kotlinx.coroutines.delay
 import com.devson.vedinsta.repository.DownloadQuotaManager
+import com.devson.vedinsta.repository.UnifiedMediaRouter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     mainViewModel: MainViewModel,
     onFabAction: () -> Unit,
+    onExtractUrl: (String) -> Unit = {},
     onNavigateToFavorites: () -> Unit,
     onNavigateToHistory: () -> Unit,
     onNavigateToSessions: () -> Unit,
@@ -60,6 +68,11 @@ fun HomeScreen(
     val context = LocalContext.current
     val recentPosts by mainViewModel.recentPostsHome.observeAsState(emptyList())
     val scrollState = rememberScrollState()
+    val mediaRouter = remember(context) { UnifiedMediaRouter.createDefault(context) }
+    var urlInput by remember { mutableStateOf("") }
+    val detectedPlatform = remember(urlInput) {
+        if (urlInput.isBlank()) MediaPlatform.UNKNOWN else mediaRouter.detectPlatform(urlInput)
+    }
 
     val isSessionActive by mainViewModel.isSessionActive.collectAsStateWithLifecycle()
     val quotaManager = remember { DownloadQuotaManager(context) }
@@ -79,6 +92,107 @@ fun HomeScreen(
             .verticalScroll(scrollState)
     ) {
         Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding() + 16.dp))
+
+        // URL Input Card
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    placeholder = {
+                        Text(
+                            text = "Paste Instagram or Facebook link...",
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            if (urlInput.isNotBlank()) {
+                                onExtractUrl(urlInput.trim())
+                            }
+                        }
+                    ),
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (urlInput.isNotEmpty()) {
+                                IconButton(onClick = { urlInput = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                IconButton(onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+                                    if (pasted.isNotEmpty()) {
+                                        urlInput = pasted
+                                    }
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentPaste,
+                                        contentDescription = "Paste",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (urlInput.isNotBlank()) {
+                                IconButton(onClick = { onExtractUrl(urlInput.trim()) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = "Download",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (detectedPlatform != MediaPlatform.UNKNOWN) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val pillColor = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                        Color(0xFF1877F2)
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = pillColor.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "Detected: ${detectedPlatform.displayName}",
+                            color = pillColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Quick Actions Section Title
         Text(

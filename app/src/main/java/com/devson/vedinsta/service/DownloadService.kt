@@ -816,6 +816,16 @@ class DownloadService : Service() {
                         ""
                     }
 
+                    val detectedPlatform = if (
+                        postUrl.contains("facebook.com", ignoreCase = true) ||
+                        postUrl.contains("fb.watch", ignoreCase = true) ||
+                        postUrl.contains("fb.com", ignoreCase = true)
+                    ) {
+                        "FACEBOOK"
+                    } else {
+                        "INSTAGRAM"
+                    }
+
                     val newPost = com.devson.vedinsta.database.DownloadedPost(
                         postId = postId,
                         postUrl = postUrl,
@@ -825,7 +835,8 @@ class DownloadService : Service() {
                         hasVideo = hasVideo,
                         username = username,
                         caption = caption,
-                        mediaPaths = downloadedFiles.distinct()
+                        mediaPaths = downloadedFiles.distinct(),
+                        platform = detectedPlatform
                     )
                     dao.insert(newPost)
                     Log.d(TAG, "Inserted new post $postId in DB with ${downloadedFiles.size} media.")

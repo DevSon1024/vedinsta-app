@@ -1060,6 +1060,16 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
                     ""
                 }
 
+                val detectedPlatform = if (
+                    postUrl.contains("facebook.com", ignoreCase = true) ||
+                    postUrl.contains("fb.watch", ignoreCase = true) ||
+                    postUrl.contains("fb.com", ignoreCase = true)
+                ) {
+                    "FACEBOOK"
+                } else {
+                    "INSTAGRAM"
+                }
+
                 val newPost = DownloadedPost(
                     postId = postId, // Use the provided key
                     postUrl = postUrl,
@@ -1069,7 +1079,8 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
                     hasVideo = hasVideo,
                     username = username, // Use provided/cached username
                     caption = caption, // Use provided/cached caption
-                    mediaPaths = downloadedFiles.distinct() // Ensure paths are unique
+                    mediaPaths = downloadedFiles.distinct(), // Ensure paths are unique
+                    platform = detectedPlatform
                 )
                 dao.insert(newPost) // Use simple insert for new post
                 Log.d(TAG, "Inserted new post $postId with ${downloadedFiles.size} media paths.")

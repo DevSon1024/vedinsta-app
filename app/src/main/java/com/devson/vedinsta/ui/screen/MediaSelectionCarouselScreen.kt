@@ -371,7 +371,7 @@ fun MediaSelectionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val previewUrl = item.thumbnailUrl
+            val previewUrl = item.thumbnailUrl.ifBlank { item.url.orEmpty() }
 
             val localFile = remember(localPaths, idx) {
                 val path = localPaths.getOrNull(idx - 1)

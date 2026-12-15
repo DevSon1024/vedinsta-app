@@ -46,6 +46,8 @@ class MediaFetcherRepository(private val context: Context) {
             mapUnifiedResultToExtractedPost(unifiedResult)
         } catch (e: ExtractionException.AuthRequired) {
             throw AuthRequiredException(e.message ?: "Authentication required")
+        } catch (e: ExtractionException.PrivateOrUnavailable) {
+            throw e
         } catch (e: ExtractionException) {
             Log.e("MediaFetcherRepository", "Extraction error via UnifiedMediaRouter", e)
             throw Exception(e.message ?: "Extraction failed", e)

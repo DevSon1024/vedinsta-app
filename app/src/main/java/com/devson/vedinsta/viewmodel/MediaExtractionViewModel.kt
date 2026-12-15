@@ -88,6 +88,13 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
     private val _authDialogState = MutableStateFlow<AuthDialogState>(AuthDialogState.Hidden)
     val authDialogState: StateFlow<AuthDialogState> = _authDialogState.asStateFlow()
 
+    private val _privateOrUnavailableMessage = MutableStateFlow<String?>(null)
+    val privateOrUnavailableMessage: StateFlow<String?> = _privateOrUnavailableMessage.asStateFlow()
+
+    fun dismissPrivateOrUnavailableDialog() {
+        _privateOrUnavailableMessage.value = null
+    }
+
     val showAuthRequiredDialog: StateFlow<Boolean> = _authDialogState.map { it != AuthDialogState.Hidden }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -177,14 +184,24 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     (item.index ?: 1) to defaultUrl
                 }
                 _chosenQualities.value = defaultQualities
+            } catch (e: com.devson.vedinsta.core.contract.ExtractionException.PrivateOrUnavailable) {
+                if (e.platform == MediaPlatform.FACEBOOK) {
+                    val fbMessage = "This Facebook post is private, deleted, or requires login and cannot be downloaded."
+                    _privateOrUnavailableMessage.value = fbMessage
+                    _extractionState.value = ExtractionState.Error(fbMessage)
+                } else {
+                    _extractionState.value = ExtractionState.Error(e.message ?: "Post is private or unavailable")
+                }
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
                 _extractionState.value = ExtractionState.Error(errorMessage)
-                val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
-                if (securePrefs.hasValidSession()) {
-                    _authDialogState.value = AuthDialogState.RequiresActivation
-                } else {
-                    _authDialogState.value = AuthDialogState.RequiresLogin
+                if (detectedPlatform != MediaPlatform.FACEBOOK) {
+                    val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
+                    if (securePrefs.hasValidSession()) {
+                        _authDialogState.value = AuthDialogState.RequiresActivation
+                    } else {
+                        _authDialogState.value = AuthDialogState.RequiresLogin
+                    }
                 }
             } catch (e: Exception) {
                 val errorMessage = e.message ?: "Extraction failed"

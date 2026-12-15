@@ -33,6 +33,7 @@ fun MainPagerScreen(
     isFavorite: (String) -> Boolean,
     onToggleFavorite: (String) -> Unit,
     onFabAction: () -> Unit,
+    onExtractUrl: (String) -> Unit = {},
     onPostClick: (DownloadedPost) -> Unit,
     onNavigateToWhatsAppStatus: (Int) -> Unit,
     onNavigateToLogin: () -> Unit,
@@ -57,6 +58,7 @@ fun MainPagerScreen(
             0 -> HomeScreen(
                 mainViewModel = mainViewModel,
                 onFabAction = onFabAction,
+                onExtractUrl = onExtractUrl,
                 onNavigateToFavorites = {
                     coroutineScope.launch { pagerState.animateScrollToPage(2) }
                 },
