@@ -33,7 +33,8 @@ okhttp              = "4.12.0"
 jsoup               = "1.18.1"
 
 # Serialization
-gson                = "2.11.0"
+gson    = "2.11.0"
+orgJson = "20240303"
 
 # Coroutines
 coroutines          = "1.8.0"
@@ -99,7 +100,8 @@ okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor",
 jsoup          = { group = "org.jsoup", name = "jsoup",                           version.ref = "jsoup" }
 
 # Serialization
-gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+gson     = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+org-json = { group = "org.json",             name = "json", version.ref = "orgJson" }
 
 # Coroutines
 kotlinx-coroutines-core    = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core",    version.ref = "coroutines" }
