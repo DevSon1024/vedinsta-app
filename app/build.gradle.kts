@@ -27,8 +27,8 @@ android {
         applicationId = "com.devson.vedinsta"
         minSdk = 26
         targetSdk = 36
-        versionCode = 112
-        versionName = "1.1.2"
+        versionCode = 113
+        versionName = "1.1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         vectorDrawables {
@@ -149,6 +149,9 @@ android {
 
 // Dependencies
 dependencies {
+    // --- Core Modules ---
+    implementation(project(":core:media-contract"))
+
     // --- AndroidX Core ---
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
