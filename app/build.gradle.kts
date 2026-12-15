@@ -149,8 +149,9 @@ android {
 
 // Dependencies
 dependencies {
-    // --- Core Modules ---
+    // --- Core & Extractor Modules ---
     implementation(project(":core:media-contract"))
+    implementation(project(":extractor:facebook"))
 
     // --- AndroidX Core ---
     implementation(libs.androidx.core.ktx)
