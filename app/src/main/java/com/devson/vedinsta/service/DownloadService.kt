@@ -373,12 +373,21 @@ class DownloadService : Service() {
         var downloadSuccess = false
         var fileToClean: File? = null
         try {
-            val securePrefs = SecurePreferences(applicationContext)
-            val userAgent = securePrefs.getUserAgent() ?: USER_AGENT
-            val request = Request.Builder()
+            val isFacebookCdn = url.contains("fbcdn.net", ignoreCase = true) ||
+                url.contains("facebook.com", ignoreCase = true)
+            val userAgent = if (isFacebookCdn) {
+                com.devson.vedinsta.extractor.facebook.FacebookPublicExtractor.USER_AGENT
+            } else {
+                val securePrefs = SecurePreferences(applicationContext)
+                securePrefs.getUserAgent() ?: USER_AGENT
+            }
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
-                .build()
+            if (isFacebookCdn) {
+                requestBuilder.header("Referer", "https://www.facebook.com/")
+            }
+            val request = requestBuilder.build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

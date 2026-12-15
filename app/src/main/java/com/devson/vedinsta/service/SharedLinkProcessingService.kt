@@ -4,6 +4,9 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.util.Log
+import com.devson.vedinsta.core.contract.ExtractionException
+import com.devson.vedinsta.core.contract.MediaPlatform
+import com.devson.vedinsta.core.contract.MediaType
 import com.devson.vedinsta.model.ImageCard
 import com.devson.vedinsta.viewmodel.SettingsViewModel
 import com.devson.vedinsta.VedInstaApplication
@@ -11,14 +14,17 @@ import com.devson.vedinsta.extractor.InstagramNativeExtractor
 import com.devson.vedinsta.notification.VedInstaNotificationManager
 import kotlinx.coroutines.*
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 import com.devson.vedinsta.repository.DownloadQuotaManager
+import com.devson.vedinsta.repository.UnifiedMediaRouter
 
 class SharedLinkProcessingService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private lateinit var notificationManager: VedInstaNotificationManager
     private lateinit var settingsViewModel: SettingsViewModel
+    private val mediaRouter by lazy { UnifiedMediaRouter.createDefault(applicationContext) }
 
     companion object {
         private const val TAG = "SharedLinkService"
@@ -78,7 +84,7 @@ class SharedLinkProcessingService : Service() {
                 val processedUrl = url
 
                 // Check duplicate before starting extraction/download
-                val duplicateShortcode = com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(processedUrl)
+                val duplicateShortcode = mediaRouter.getCanonicalId(processedUrl)
                 if (!duplicateShortcode.isNullOrBlank()) {
                     val db = com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
                     val isDuplicate = db.downloadedPostDao().checkPostExists(duplicateShortcode)
@@ -99,22 +105,25 @@ class SharedLinkProcessingService : Service() {
                     }
                 }
 
-                val quotaManager = DownloadQuotaManager(applicationContext)
-                val quotaStatus = quotaManager.checkQuota()
-                if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
-                    val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
-                    notificationManager.showLinkError(msg)
-                    try {
-                        notificationManager.addCustomNotification(
-                            title = "Download Limit Reached",
-                            message = msg,
-                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                            priority = com.devson.vedinsta.database.NotificationPriority.HIGH
-                        )
-                    } catch (ex: Exception) {
-                        Log.e(TAG, "Error adding quota fail notification to DB", ex)
+                val detectedPlatform = mediaRouter.detectPlatform(processedUrl)
+                if (detectedPlatform != MediaPlatform.FACEBOOK) {
+                    val quotaManager = DownloadQuotaManager(applicationContext)
+                    val quotaStatus = quotaManager.checkQuota()
+                    if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
+                        val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
+                        notificationManager.showLinkError(msg)
+                        try {
+                            notificationManager.addCustomNotification(
+                                title = "Download Limit Reached",
+                                message = msg,
+                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                priority = com.devson.vedinsta.database.NotificationPriority.HIGH
+                            )
+                        } catch (ex: Exception) {
+                            Log.e(TAG, "Error adding quota fail notification to DB", ex)
+                        }
+                        return@launch
                     }
-                    return@launch
                 }
 
                 val postDataJson = fetchPostData(processedUrl)
@@ -226,7 +235,7 @@ class SharedLinkProcessingService : Service() {
                 val processedUrl = url
 
                 // Check duplicate before batch processing
-                val duplicateShortcode = com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(processedUrl)
+                val duplicateShortcode = mediaRouter.getCanonicalId(processedUrl)
                 if (!duplicateShortcode.isNullOrBlank()) {
                     val db = com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
                     val isDuplicate = db.downloadedPostDao().checkPostExists(duplicateShortcode)
@@ -236,12 +245,15 @@ class SharedLinkProcessingService : Service() {
                     }
                 }
 
-                val quotaManager = DownloadQuotaManager(applicationContext)
-                val quotaStatus = quotaManager.checkQuota()
-                if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
-                    val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
-                    notificationManager.showLinkError(msg)
-                    return@launch
+                val detectedPlatform = mediaRouter.detectPlatform(processedUrl)
+                if (detectedPlatform != MediaPlatform.FACEBOOK) {
+                    val quotaManager = DownloadQuotaManager(applicationContext)
+                    val quotaStatus = quotaManager.checkQuota()
+                    if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
+                        val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
+                        notificationManager.showLinkError(msg)
+                        return@launch
+                    }
                 }
 
                 val postDataJson = fetchPostData(processedUrl)
@@ -310,6 +322,34 @@ class SharedLinkProcessingService : Service() {
 
     private suspend fun fetchPostData(url: String): String {
         return withContext(Dispatchers.IO) {
+            if (mediaRouter.detectPlatform(url) == MediaPlatform.FACEBOOK) {
+                val result = try {
+                    mediaRouter.extractMedia(url)
+                } catch (e: ExtractionException.AuthRequired) {
+                    throw com.devson.vedinsta.extractor.AuthRequiredException(e.message ?: "Login required")
+                } catch (e: ExtractionException) {
+                    throw Exception(e.message ?: "Facebook extraction failed", e)
+                }
+
+                val mediaArray = JSONArray()
+                result.media.forEach { item ->
+                    mediaArray.put(
+                        JSONObject().apply {
+                            put("url", item.url)
+                            put("type", if (item.mediaType == MediaType.VIDEO) "video" else "image")
+                        }
+                    )
+                }
+
+                return@withContext JSONObject().apply {
+                    put("status", "success")
+                    put("username", result.author)
+                    put("caption", result.caption)
+                    put("shortcode", result.postId)
+                    put("media", mediaArray)
+                }.toString()
+            }
+
             val cookieFile = File(filesDir, "instagram_cookies.txt").absolutePath
             val resultString = InstagramNativeExtractor.getMediaUrls(
                 url = url,

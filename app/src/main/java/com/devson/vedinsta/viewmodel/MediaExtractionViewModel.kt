@@ -9,7 +9,9 @@ import com.devson.vedinsta.model.MediaItem
 import com.devson.vedinsta.model.ExtractedMediaNode
 import com.devson.vedinsta.model.ExtractedPost
 import com.devson.vedinsta.model.MediaQuality
+import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.repository.MediaFetcherRepository
+import com.devson.vedinsta.repository.UnifiedMediaRouter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +47,7 @@ sealed class DuplicateLinkState {
 class MediaExtractionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MediaFetcherRepository(application.applicationContext)
+    private val mediaRouter = UnifiedMediaRouter.createDefault(application.applicationContext)
     private val app = application as VedInstaApplication
     private val postDao = com.devson.vedinsta.database.AppDatabase.getDatabase(application).downloadedPostDao()
 
@@ -113,32 +116,40 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         forceDownload: Boolean = false
     ) {
         if (urlOrShortcode.isBlank()) {
-            _extractionState.value = ExtractionState.Error("Please enter a valid Instagram URL or shortcode")
+            _extractionState.value = ExtractionState.Error("Please enter a valid Instagram or Facebook URL")
             return
         }
         lastExtractedUrl = urlOrShortcode
 
-        refreshQuota()
-        val currentQuota = _quotaState.value
-        if (currentQuota is DownloadQuotaManager.QuotaStatus.Exceeded) {
-            val limitWord = when (currentQuota.limitType) {
-                DownloadQuotaManager.LimitType.HOURLY -> "Hourly"
-                DownloadQuotaManager.LimitType.DAILY -> "Daily"
-                DownloadQuotaManager.LimitType.WEEKLY -> "Weekly"
+        val detectedPlatform = mediaRouter.detectPlatform(urlOrShortcode)
+        if (detectedPlatform != MediaPlatform.FACEBOOK) {
+            refreshQuota()
+            val currentQuota = _quotaState.value
+            if (currentQuota is DownloadQuotaManager.QuotaStatus.Exceeded) {
+                val limitWord = when (currentQuota.limitType) {
+                    DownloadQuotaManager.LimitType.HOURLY -> "Hourly"
+                    DownloadQuotaManager.LimitType.DAILY -> "Daily"
+                    DownloadQuotaManager.LimitType.WEEKLY -> "Weekly"
+                }
+                _extractionState.value = ExtractionState.Error("$limitWord quota limit reached. You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again.")
+                return
             }
-            _extractionState.value = ExtractionState.Error("$limitWord quota limit reached. You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again.")
-            return
         }
 
         viewModelScope.launch {
             if (!forceDownload) {
-                val shortcode = com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
+                val shortcode = mediaRouter.getCanonicalId(urlOrShortcode)
+                    ?: com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
                 if (!shortcode.isNullOrBlank()) {
                     val existingPost = kotlinx.coroutines.withContext(Dispatchers.IO) {
                         postDao.getPostByShortcode(shortcode)
                     }
                     if (existingPost != null) {
-                        val cleanUrl = com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(urlOrShortcode)
+                        val cleanUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                            mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode
+                        } else {
+                            com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(urlOrShortcode)
+                        }
                         _duplicateLinkState.value = DuplicateLinkState.DuplicateFound(
                             sanitizedUrl = cleanUrl,
                             originalInput = urlOrShortcode,
