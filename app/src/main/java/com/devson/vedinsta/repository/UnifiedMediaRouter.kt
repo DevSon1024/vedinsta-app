@@ -7,6 +7,7 @@ import com.devson.vedinsta.core.contract.PlatformExtractor
 import com.devson.vedinsta.core.contract.UnifiedPostResult
 import com.devson.vedinsta.extractor.InstagramPlatformExtractor
 import com.devson.vedinsta.extractor.facebook.FacebookPlatformExtractor
+import com.devson.vedinsta.extractor.facebook.FacebookPublicExtractor
 
 /**
  * Central platform-agnostic router that parses noisy Share Sheet text, identifies the target
@@ -21,10 +22,22 @@ class UnifiedMediaRouter(
         private val TRAILING_PUNCTUATION = charArrayOf('.', ',', '!', '?', ';', ':', ')', ']', '}', '"', '\'')
 
         fun createDefault(context: Context): UnifiedMediaRouter {
+            val appContext = context.applicationContext
+            val securePrefs = SecurePreferences(appContext)
             return UnifiedMediaRouter(
                 extractors = listOf(
-                    InstagramPlatformExtractor(context.applicationContext),
-                    FacebookPlatformExtractor()
+                    InstagramPlatformExtractor(appContext),
+                    FacebookPlatformExtractor(
+                        cookieProvider = {
+                            if (securePrefs.hasValidFacebookSession() && securePrefs.isFacebookSessionActive()) {
+                                val cookies = securePrefs.getFacebookCookies()
+                                val ua = securePrefs.getFacebookUserAgent() ?: FacebookPublicExtractor.USER_AGENT
+                                if (!cookies.isNullOrBlank()) cookies to ua else null
+                            } else {
+                                null
+                            }
+                        }
+                    )
                 )
             )
         }

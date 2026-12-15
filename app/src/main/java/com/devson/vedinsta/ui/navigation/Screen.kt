@@ -13,6 +13,7 @@ sealed class Screen(val route: String) {
     object About : Screen("about")
     object Notifications : Screen("notifications")
     object Login : Screen("login")
+    object FacebookLogin : Screen("facebook_login")
     object PrivacyPolicy : Screen("privacy_policy")
     object WhatsAppSaver : Screen("whatsapp_saver")
     
@@ -42,6 +43,7 @@ internal fun getScreenOrderValue(screen: Screen): Int {
         is Screen.Notifications -> 7
         is Screen.About -> 8
         is Screen.Login -> 9
+        is Screen.FacebookLogin -> 17
         is Screen.PostView -> 10
         is Screen.PrivacyPolicy -> 11
         is Screen.WhatsAppSaver -> 13

@@ -35,6 +35,12 @@ sealed class AuthDialogState {
     object RequiresActivation : AuthDialogState()
 }
 
+sealed class FacebookAuthDialogState {
+    object Hidden : FacebookAuthDialogState()
+    object RequiresLogin : FacebookAuthDialogState()
+    object RequiresActivation : FacebookAuthDialogState()
+}
+
 sealed class DuplicateLinkState {
     object Idle : DuplicateLinkState()
     data class DuplicateFound(
@@ -87,6 +93,20 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
 
     private val _authDialogState = MutableStateFlow<AuthDialogState>(AuthDialogState.Hidden)
     val authDialogState: StateFlow<AuthDialogState> = _authDialogState.asStateFlow()
+
+    private val _facebookAuthDialogState = MutableStateFlow<FacebookAuthDialogState>(FacebookAuthDialogState.Hidden)
+    val facebookAuthDialogState: StateFlow<FacebookAuthDialogState> = _facebookAuthDialogState.asStateFlow()
+
+    fun dismissFacebookAuthDialog() {
+        _facebookAuthDialogState.value = FacebookAuthDialogState.Hidden
+    }
+
+    fun activateFacebookSessionAndRetry(urlOrShortcode: String, authViewModel: InstagramAuthViewModel) {
+        val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
+        securePrefs.setFacebookSessionActive(true)
+        dismissFacebookAuthDialog()
+        extractMedia(urlOrShortcode, authViewModel)
+    }
 
     private val _privateOrUnavailableMessage = MutableStateFlow<String?>(null)
     val privateOrUnavailableMessage: StateFlow<String?> = _privateOrUnavailableMessage.asStateFlow()
@@ -195,8 +215,14 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
                 _extractionState.value = ExtractionState.Error(errorMessage)
-                if (detectedPlatform != MediaPlatform.FACEBOOK) {
-                    val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
+                val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
+                if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                    if (securePrefs.hasValidFacebookSession()) {
+                        _facebookAuthDialogState.value = FacebookAuthDialogState.RequiresActivation
+                    } else {
+                        _facebookAuthDialogState.value = FacebookAuthDialogState.RequiresLogin
+                    }
+                } else {
                     if (securePrefs.hasValidSession()) {
                         _authDialogState.value = AuthDialogState.RequiresActivation
                     } else {

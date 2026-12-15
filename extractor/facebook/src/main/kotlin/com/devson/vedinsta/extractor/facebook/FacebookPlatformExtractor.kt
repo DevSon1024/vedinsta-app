@@ -11,7 +11,8 @@ import java.net.URI
  * [PlatformExtractor] implementation for public Facebook posts, photos, carousels, videos, and reels.
  */
 class FacebookPlatformExtractor(
-    private val client: OkHttpClient = FacebookPublicExtractor.createClient()
+    private val client: OkHttpClient = FacebookPublicExtractor.createClient(),
+    private val cookieProvider: () -> Pair<String, String>? = { null }
 ) : PlatformExtractor {
 
     override val platform: MediaPlatform = MediaPlatform.FACEBOOK
@@ -50,6 +51,20 @@ class FacebookPlatformExtractor(
         if (!canHandle(url)) {
             throw ExtractionException.UnsupportedUrl(url)
         }
-        return FacebookPublicExtractor.extract(url = url, client = client)
+        return try {
+            FacebookPublicExtractor.extract(url = url, client = client)
+        } catch (e: ExtractionException.AuthRequired) {
+            val session = cookieProvider()
+            if (session != null) {
+                FacebookPublicExtractor.extract(
+                    url = url,
+                    cookieHeader = session.first,
+                    userAgent = session.second,
+                    client = client
+                )
+            } else {
+                throw e
+            }
+        }
     }
 }

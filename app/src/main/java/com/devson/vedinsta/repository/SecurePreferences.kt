@@ -24,6 +24,10 @@ class SecurePreferences(private val context: Context) {
         private const val KEY_SUSPENSION_EXPIRY = "suspension_expiry"
         private const val KEY_X_IG_WWW_CLAIM = "x_ig_www_claim"
         private const val KEY_SESSION_ACTIVE = "session_active"
+        private const val KEY_FB_COOKIES = "fb_cookies"
+        private const val KEY_FB_USER_AGENT = "fb_user_agent"
+        private const val KEY_FB_USERNAME = "fb_username"
+        private const val KEY_FB_SESSION_ACTIVE = "fb_session_active"
         private const val TAG = "SecurePreferences"
     }
 
@@ -184,5 +188,52 @@ class SecurePreferences(private val context: Context) {
 
     fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         sharedPrefs?.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    // --- Isolated Facebook Session Storage ---
+
+    fun saveFacebookSession(cookies: String, userAgent: String, username: String? = null) {
+        sharedPrefs?.edit()?.apply {
+            putString(KEY_FB_COOKIES, cookies)
+            putString(KEY_FB_USER_AGENT, userAgent)
+            if (!username.isNullOrBlank()) {
+                putString(KEY_FB_USERNAME, username)
+            }
+            putBoolean(KEY_FB_SESSION_ACTIVE, true)
+            apply()
+        }
+    }
+
+    fun getFacebookCookies(): String? = sharedPrefs?.getString(KEY_FB_COOKIES, null)
+
+    fun getFacebookUserAgent(): String? = sharedPrefs?.getString(KEY_FB_USER_AGENT, null)
+
+    fun saveFacebookUsername(username: String) {
+        sharedPrefs?.edit()?.putString(KEY_FB_USERNAME, username)?.apply()
+    }
+
+    fun getFacebookUsername(): String? = sharedPrefs?.getString(KEY_FB_USERNAME, null)
+
+    fun isFacebookSessionActive(): Boolean {
+        return sharedPrefs?.getBoolean(KEY_FB_SESSION_ACTIVE, true) ?: true
+    }
+
+    fun setFacebookSessionActive(active: Boolean) {
+        sharedPrefs?.edit()?.putBoolean(KEY_FB_SESSION_ACTIVE, active)?.apply()
+    }
+
+    fun hasValidFacebookSession(): Boolean {
+        val cookies = getFacebookCookies().orEmpty()
+        return cookies.contains("c_user=") && cookies.contains("xs=")
+    }
+
+    fun clearFacebookAuth() {
+        sharedPrefs?.edit()?.apply {
+            remove(KEY_FB_COOKIES)
+            remove(KEY_FB_USER_AGENT)
+            remove(KEY_FB_USERNAME)
+            putBoolean(KEY_FB_SESSION_ACTIVE, true)
+            apply()
+        }
     }
 }

@@ -37,6 +37,7 @@ fun MainPagerScreen(
     onPostClick: (DownloadedPost) -> Unit,
     onNavigateToWhatsAppStatus: (Int) -> Unit,
     onNavigateToLogin: () -> Unit,
+    onNavigateToFacebookLogin: () -> Unit = {},
     onNavigateToSecurityLimits: () -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -106,6 +107,7 @@ fun MainPagerScreen(
                 authViewModel = authViewModel,
                 settingsViewModel = settingsViewModel,
                 onNavigateToLogin = onNavigateToLogin,
+                onNavigateToFacebookLogin = onNavigateToFacebookLogin,
                 contentPadding = contentPadding
             )
         }

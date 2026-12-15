@@ -55,6 +55,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.compose.foundation.pager.rememberPagerState
 import com.devson.vedinsta.database.NotificationType
+import com.devson.vedinsta.ui.screen.FacebookLoginScreen
 import com.devson.vedinsta.ui.screen.InstagramLoginScreen
 import com.devson.vedinsta.ui.screen.MediaSelectionCarouselScreen
 import com.devson.vedinsta.ui.screen.NotificationsScreen
@@ -99,6 +100,7 @@ fun MainAppScreen(
     val showRateLimitDialog by extractionViewModel.showRateLimitDialog.collectAsStateWithLifecycle()
     val showAuthRequiredDialog by extractionViewModel.showAuthRequiredDialog.collectAsStateWithLifecycle()
     val authDialogState by extractionViewModel.authDialogState.collectAsStateWithLifecycle()
+    val facebookAuthDialogState by extractionViewModel.facebookAuthDialogState.collectAsStateWithLifecycle()
     val privateOrUnavailableMessage by extractionViewModel.privateOrUnavailableMessage.collectAsStateWithLifecycle()
     val isVpnActive by mainViewModel.isVpnActive.collectAsStateWithLifecycle()
     val isNetworkChanged by mainViewModel.isNetworkChanged.collectAsStateWithLifecycle()
@@ -434,6 +436,9 @@ fun MainAppScreen(
                         onNavigateToLogin = {
                             navController.navigate(Screen.Login.route)
                         },
+                        onNavigateToFacebookLogin = {
+                            navController.navigate(Screen.FacebookLogin.route)
+                        },
                         onNavigateToSecurityLimits = {
                             navController.navigate(Screen.SecurityLimits.route)
                         },
@@ -469,6 +474,12 @@ fun MainAppScreen(
                             navController.popBackStack()
                         }
                     }
+                }
+                composable(Screen.FacebookLogin.route) {
+                    FacebookLoginScreen(
+                        onBackClick = { navController.popBackStack() },
+                        onLoginSuccess = { navController.popBackStack() }
+                    )
                 }
                 composable(Screen.Settings.route) {
                     SettingsScreen(
@@ -729,6 +740,78 @@ fun MainAppScreen(
                         }
                     }
                 )
+            }
+
+            when (facebookAuthDialogState) {
+                is com.devson.vedinsta.viewmodel.FacebookAuthDialogState.Hidden -> {}
+                is com.devson.vedinsta.viewmodel.FacebookAuthDialogState.RequiresLogin -> {
+                    AlertDialog(
+                        onDismissRequest = { extractionViewModel.dismissFacebookAuthDialog() },
+                        title = {
+                            Text(
+                                text = "Facebook Login Required",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Personal profile posts on Facebook require a logged-in Facebook session. Sign in to Facebook to download this post."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    extractionViewModel.dismissFacebookAuthDialog()
+                                    navController.navigate(Screen.FacebookLogin.route)
+                                }
+                            ) {
+                                Text("Sign In to Facebook")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { extractionViewModel.dismissFacebookAuthDialog() }
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
+                is com.devson.vedinsta.viewmodel.FacebookAuthDialogState.RequiresActivation -> {
+                    AlertDialog(
+                        onDismissRequest = { extractionViewModel.dismissFacebookAuthDialog() },
+                        title = {
+                            Text(
+                                text = "Activate Facebook Session",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "This Facebook personal profile post requires login. Your Facebook session is currently paused. Activate it and retry?"
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    extractionViewModel.activateFacebookSessionAndRetry(
+                                        extractionViewModel.lastExtractedUrl,
+                                        authViewModel
+                                    )
+                                }
+                            ) {
+                                Text("Activate & Retry")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { extractionViewModel.dismissFacebookAuthDialog() }
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
             }
 
             var showVpnWarningDialog by remember { mutableStateOf(false) }

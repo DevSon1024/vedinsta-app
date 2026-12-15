@@ -38,6 +38,7 @@ fun SessionsScreen(
     authViewModel: InstagramAuthViewModel,
     settingsViewModel: SettingsViewModel,
     onNavigateToLogin: () -> Unit,
+    onNavigateToFacebookLogin: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
@@ -304,6 +305,11 @@ fun SessionsScreen(
                     }
                 }
             }
+
+            FacebookSessionCard(
+                onSignInClick = onNavigateToFacebookLogin,
+                isDark = isDark
+            )
 
             InfoSectionCard(
                 icon = Icons.Default.Speed,
@@ -645,4 +651,218 @@ fun UsernameRawIdDialog(
             }
         }
     )
+}
+
+@Composable
+private fun FacebookSessionCard(
+    onSignInClick: () -> Unit,
+    isDark: Boolean
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val securePrefs = remember(context) { com.devson.vedinsta.repository.SecurePreferences(context) }
+
+    var hasValidSession by remember { mutableStateOf(securePrefs.hasValidFacebookSession()) }
+    var isSessionActive by remember { mutableStateOf(securePrefs.isFacebookSessionActive()) }
+    var fbUsername by remember { mutableStateOf(securePrefs.getFacebookUsername() ?: "Facebook Account") }
+    var showFbLogoutDialog by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(securePrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            hasValidSession = securePrefs.hasValidFacebookSession()
+            isSessionActive = securePrefs.isFacebookSessionActive()
+            fbUsername = securePrefs.getFacebookUsername() ?: "Facebook Account"
+        }
+        securePrefs.registerListener(listener)
+        onDispose {
+            securePrefs.unregisterListener(listener)
+        }
+    }
+
+    val fbBlue = Color(0xFF1877F2)
+    val cardColor = if (hasValidSession) {
+        if (isDark) Color(0xFF17273C) else Color(0xFFE7F0FD)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    }
+    val borderColor = if (hasValidSession) fbBlue else MaterialTheme.colorScheme.outlineVariant
+    val textColor = if (hasValidSession) {
+        if (isDark) Color(0xFF90CAF9) else Color(0xFF1565C0)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp)),
+        colors = CardDefaults.cardColors(containerColor = cardColor),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(20.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = textColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "FACEBOOK SESSION",
+                        color = textColor.copy(alpha = 0.8f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                val statusText = when {
+                    hasValidSession && isSessionActive -> "ACTIVE"
+                    hasValidSession -> "PAUSED"
+                    else -> "DISCONNECTED"
+                }
+                val pillBg = when {
+                    hasValidSession && isSessionActive -> fbBlue
+                    hasValidSession -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.outline
+                }
+                Box(
+                    modifier = Modifier
+                        .background(pillBg, RoundedCornerShape(100.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (hasValidSession) {
+                Text(
+                    text = fbUsername,
+                    color = textColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Used as fallback only when a Facebook personal profile post requires login.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Use Session for Downloads",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Switch(
+                        checked = isSessionActive,
+                        onCheckedChange = { active ->
+                            securePrefs.setFacebookSessionActive(active)
+                            isSessionActive = active
+                        }
+                    )
+                }
+                if (!isSessionActive) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Facebook session paused. Only public posts and reels will be downloaded.",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = { showFbLogoutDialog = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Log Out", fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Text(
+                    text = "Not Logged In",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Public Facebook posts and reels work without login. Sign in only if you want to download personal profile posts.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = onSignInClick,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = fbBlue,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Sign in to Facebook", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showFbLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showFbLogoutDialog = false },
+            title = { Text("Log Out Facebook?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to clear your saved Facebook session?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        securePrefs.clearFacebookAuth()
+                        hasValidSession = false
+                        isSessionActive = true
+                        showFbLogoutDialog = false
+                    }
+                ) {
+                    Text("Log Out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFbLogoutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }

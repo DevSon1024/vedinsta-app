@@ -104,15 +104,23 @@ object FacebookPublicExtractor {
     }
 
     /**
-     * Fetches the Facebook URL without authentication and extracts public media items.
+     * Fetches the Facebook URL and extracts public (or authenticated) media items.
      */
     suspend fun extract(
         url: String,
+        cookieHeader: String? = null,
+        userAgent: String = USER_AGENT,
         client: OkHttpClient = defaultClient
     ): UnifiedPostResult = withContext(Dispatchers.IO) {
         val requestBuilder = Request.Builder().url(url).get()
         BROWSER_HEADERS.forEach { (key, value) ->
-            requestBuilder.header(key, value)
+            if (!key.equals("User-Agent", ignoreCase = true)) {
+                requestBuilder.header(key, value)
+            }
+        }
+        requestBuilder.header("User-Agent", userAgent.ifBlank { USER_AGENT })
+        if (!cookieHeader.isNullOrBlank()) {
+            requestBuilder.header("Cookie", cookieHeader)
         }
 
         val resolvedUrl: String
@@ -139,7 +147,8 @@ object FacebookPublicExtractor {
         parseFromHtml(
             sourceUrl = url,
             resolvedUrl = resolvedUrl,
-            htmlText = htmlText
+            htmlText = htmlText,
+            isAuthenticated = !cookieHeader.isNullOrBlank()
         )
     }
 
@@ -149,9 +158,10 @@ object FacebookPublicExtractor {
     fun parseFromHtml(
         sourceUrl: String,
         resolvedUrl: String,
-        htmlText: String
+        htmlText: String,
+        isAuthenticated: Boolean = false
     ): UnifiedPostResult {
-        checkPrivacyOrError(htmlText)
+        checkPrivacyOrError(htmlText, isAuthenticated)
 
         val targetId = extractTargetIdFromUrl(resolvedUrl)
             ?: extractTargetIdFromUrl(sourceUrl)
@@ -255,24 +265,25 @@ object FacebookPublicExtractor {
             author = author,
             caption = caption,
             media = mediaItems,
-            requiresAuth = false
+            requiresAuth = isAuthenticated
         )
     }
 
-    internal fun checkPrivacyOrError(htmlText: String) {
+    internal fun checkPrivacyOrError(htmlText: String, isAuthenticated: Boolean = false) {
         if (htmlText.contains(""""canonicalRouteName":"comet.fbweb.CometErrorRoute"""") ||
             htmlText.contains(""""tracePolicy":"comet.error"""")
         ) {
-            val title = ERROR_TITLE_REGEX.find(htmlText)?.groupValues?.getOrNull(1)
-                ?.let(::unescapeHtml)
-                ?: "Content unavailable"
-            val body = ERROR_BODY_REGEX.find(htmlText)?.groupValues?.getOrNull(1)
-                ?.let(::unescapeHtml)
-                ?: "Facebook requires login or the post is private/deleted."
-            throw ExtractionException.PrivateOrUnavailable(
-                platform = MediaPlatform.FACEBOOK,
-                message = "$title: $body"
-            )
+            if (!isAuthenticated) {
+                throw ExtractionException.AuthRequired(
+                    platform = MediaPlatform.FACEBOOK,
+                    message = "Facebook requires a login to view this personal profile post."
+                )
+            } else {
+                throw ExtractionException.PrivateOrUnavailable(
+                    platform = MediaPlatform.FACEBOOK,
+                    message = "This post is private, friends-only, or deleted."
+                )
+            }
         }
     }
 
