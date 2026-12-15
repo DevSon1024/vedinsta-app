@@ -70,6 +70,20 @@
                 <data android:pathPrefix="/tv/" />
                 <data android:pathPrefix="/stories/" />
             </intent-filter>
+
+            <!-- Handle Facebook links opened directly -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.facebook.com" />
+                <data android:host="m.facebook.com" />
+                <data android:host="fb.watch" />
+                <data android:host="fb.com" />
+            </intent-filter>
         </activity>
 
         <!-- Shared Link Processing Service -->

@@ -1,0 +1,55 @@
+package com.devson.vedinsta.extractor.facebook
+
+import com.devson.vedinsta.core.contract.ExtractionException
+import com.devson.vedinsta.core.contract.MediaPlatform
+import com.devson.vedinsta.core.contract.PlatformExtractor
+import com.devson.vedinsta.core.contract.UnifiedPostResult
+import okhttp3.OkHttpClient
+import java.net.URI
+
+/**
+ * [PlatformExtractor] implementation for public Facebook posts, photos, carousels, videos, and reels.
+ */
+class FacebookPlatformExtractor(
+    private val client: OkHttpClient = FacebookPublicExtractor.createClient()
+) : PlatformExtractor {
+
+    override val platform: MediaPlatform = MediaPlatform.FACEBOOK
+
+    override fun canHandle(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+
+        val normalized = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+
+        val host = try {
+            URI(normalized).host?.lowercase().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+
+        return host == "facebook.com" ||
+            host.endsWith(".facebook.com") ||
+            host == "fb.watch" ||
+            host.endsWith(".fb.watch") ||
+            host == "fb.com" ||
+            host.endsWith(".fb.com")
+    }
+
+    override fun extractCanonicalId(url: String): String? {
+        return FacebookPublicExtractor.extractTargetIdFromUrl(url)
+    }
+
+    override suspend fun extract(url: String): UnifiedPostResult {
+        if (!canHandle(url)) {
+            throw ExtractionException.UnsupportedUrl(url)
+        }
+        return FacebookPublicExtractor.extract(url = url, client = client)
+    }
+}

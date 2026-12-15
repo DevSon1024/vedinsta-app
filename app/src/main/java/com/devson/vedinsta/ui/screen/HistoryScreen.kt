@@ -62,185 +62,237 @@ fun HistoryScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val observedPosts by mainViewModel.allDownloadedPosts.observeAsState(emptyList())
-    val displayPosts = posts ?: observedPosts
+    val basePosts = posts ?: observedPosts
+    var selectedPlatformFilter by remember { mutableStateOf("ALL") }
+    val displayPosts = remember(basePosts, selectedPlatformFilter) {
+        when (selectedPlatformFilter) {
+            "INSTAGRAM" -> basePosts.filter { it.platform.equals("INSTAGRAM", ignoreCase = true) }
+            "FACEBOOK" -> basePosts.filter { it.platform.equals("FACEBOOK", ignoreCase = true) }
+            else -> basePosts
+        }
+    }
 
     var visibleLimit by remember { mutableStateOf(20) }
     val paginatedPosts = remember(displayPosts, visibleLimit) {
         displayPosts.take(visibleLimit)
     }
 
-    if (displayPosts.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "No Downloads Yet",
-                    color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Your downloaded posts will appear here.",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                    fontSize = 14.sp
-                )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        if (basePosts.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = contentPadding.calculateTopPadding() + 6.dp,
+                        bottom = 4.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    "ALL" to "All",
+                    "INSTAGRAM" to "Instagram",
+                    "FACEBOOK" to "Facebook"
+                ).forEach { (key, label) ->
+                    FilterChip(
+                        selected = selectedPlatformFilter == key,
+                        onClick = { selectedPlatformFilter = key },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    )
+                }
             }
         }
-    } else {
-        if (isListView) {
-            // LIST VIEW LAYOUT
-            val listState = rememberLazyListState()
-            val shouldLoadMore = remember {
-                derivedStateOf {
-                    val layoutInfo = listState.layoutInfo
-                    val totalItemsNumber = layoutInfo.totalItemsCount
-                    val firstVisibleItemIndex = listState.firstVisibleItemIndex
-                    val visibleItemsCount = layoutInfo.visibleItemsInfo.size
-                    totalItemsNumber > 0 && firstVisibleItemIndex + visibleItemsCount >= totalItemsNumber - 4
-                }
-            }
-            LaunchedEffect(shouldLoadMore.value) {
-                if (shouldLoadMore.value && visibleLimit < displayPosts.size) {
-                    visibleLimit = (visibleLimit + 20).coerceAtMost(displayPosts.size)
-                }
-            }
 
-            LazyColumn(
-                state = listState,
+        if (displayPosts.isEmpty()) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = contentPadding.calculateTopPadding() + 6.dp,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 60.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentAlignment = Alignment.Center
             ) {
-                items(
-                    items = paginatedPosts,
-                    key = { it.postId },
-                    contentType = { "HistoryListCard" }
-                ) { post ->
-                    val fav = isFavorite(post.postId)
-                    val context = LocalContext.current
-                    HistoryListCard(
-                        post = post,
-                        isFavorite = fav,
-                        onClick = { onPostClick(post) },
-                        onLongClick = {
-                            showPostOptions(
-                                context = context,
-                                post = post,
-                                viewModel = mainViewModel,
-                                onToggleFavorite = onToggleFavorite,
-                                isFavorite = fav
-                            )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (basePosts.isEmpty()) "No Downloads Yet" else "No Matching Downloads",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (basePosts.isEmpty()) {
+                            "Your downloaded posts will appear here."
+                        } else {
+                            "Try switching the platform filter above."
                         },
-                        onToggleFavorite = { onToggleFavorite(post.postId) }
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        fontSize = 14.sp
                     )
                 }
             }
         } else {
-            // GRID VIEW LAYOUT
-            val gridState = rememberLazyGridState()
-            val shouldLoadMore = remember {
-                derivedStateOf {
-                    val layoutInfo = gridState.layoutInfo
-                    val totalItemsNumber = layoutInfo.totalItemsCount
-                    val firstVisibleItemIndex = gridState.firstVisibleItemIndex
-                    val visibleItemsCount = layoutInfo.visibleItemsInfo.size
-                    totalItemsNumber > 0 && firstVisibleItemIndex + visibleItemsCount >= totalItemsNumber - 6
+            val listTopPadding = if (basePosts.isNotEmpty()) 4.dp else contentPadding.calculateTopPadding() + 6.dp
+            if (isListView) {
+                // LIST VIEW LAYOUT
+                val listState = rememberLazyListState()
+                val shouldLoadMore = remember {
+                    derivedStateOf {
+                        val layoutInfo = listState.layoutInfo
+                        val totalItemsNumber = layoutInfo.totalItemsCount
+                        val firstVisibleItemIndex = listState.firstVisibleItemIndex
+                        val visibleItemsCount = layoutInfo.visibleItemsInfo.size
+                        totalItemsNumber > 0 && firstVisibleItemIndex + visibleItemsCount >= totalItemsNumber - 4
+                    }
                 }
-            }
-            LaunchedEffect(shouldLoadMore.value) {
-                if (shouldLoadMore.value && visibleLimit < displayPosts.size) {
-                    visibleLimit = (visibleLimit + 20).coerceAtMost(displayPosts.size)
+                LaunchedEffect(shouldLoadMore.value) {
+                    if (shouldLoadMore.value && visibleLimit < displayPosts.size) {
+                        visibleLimit = (visibleLimit + 20).coerceAtMost(displayPosts.size)
+                    }
                 }
-            }
 
-            var accumulatedZoom by remember { mutableStateOf(1f) }
-            val animatedColumns by animateIntAsState(
-                targetValue = gridColumnCount,
-                animationSpec = tween(300),
-                label = "columns_anim"
-            )
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(animatedColumns.coerceIn(2, 4)),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .pointerInput(gridColumnCount) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            var hasChangedInThisGesture = false
-                            do {
-                                val event = awaitPointerEvent()
-                                if (event.changes.size >= 2) {
-                                    val zoom = event.calculateZoom()
-                                    accumulatedZoom *= zoom
-                                    if (!hasChangedInThisGesture) {
-                                        if (accumulatedZoom > 1.25f) {
-                                            val newCols = (gridColumnCount - 1).coerceIn(2, 4)
-                                            if (newCols != gridColumnCount) {
-                                                onGridColumnsChanged(newCols)
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = listTopPadding,
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 60.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = paginatedPosts,
+                        key = { it.postId },
+                        contentType = { "HistoryListCard" }
+                    ) { post ->
+                        val fav = isFavorite(post.postId)
+                        val context = LocalContext.current
+                        HistoryListCard(
+                            post = post,
+                            isFavorite = fav,
+                            onClick = { onPostClick(post) },
+                            onLongClick = {
+                                showPostOptions(
+                                    context = context,
+                                    post = post,
+                                    viewModel = mainViewModel,
+                                    onToggleFavorite = onToggleFavorite,
+                                    isFavorite = fav
+                                )
+                            },
+                            onToggleFavorite = { onToggleFavorite(post.postId) }
+                        )
+                    }
+                }
+            } else {
+                // GRID VIEW LAYOUT
+                val gridState = rememberLazyGridState()
+                val shouldLoadMore = remember {
+                    derivedStateOf {
+                        val layoutInfo = gridState.layoutInfo
+                        val totalItemsNumber = layoutInfo.totalItemsCount
+                        val firstVisibleItemIndex = gridState.firstVisibleItemIndex
+                        val visibleItemsCount = layoutInfo.visibleItemsInfo.size
+                        totalItemsNumber > 0 && firstVisibleItemIndex + visibleItemsCount >= totalItemsNumber - 6
+                    }
+                }
+                LaunchedEffect(shouldLoadMore.value) {
+                    if (shouldLoadMore.value && visibleLimit < displayPosts.size) {
+                        visibleLimit = (visibleLimit + 20).coerceAtMost(displayPosts.size)
+                    }
+                }
+
+                var accumulatedZoom by remember { mutableStateOf(1f) }
+                val animatedColumns by animateIntAsState(
+                    targetValue = gridColumnCount,
+                    animationSpec = tween(300),
+                    label = "columns_anim"
+                )
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(animatedColumns.coerceIn(2, 4)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .pointerInput(gridColumnCount) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var hasChangedInThisGesture = false
+                                do {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.size >= 2) {
+                                        val zoom = event.calculateZoom()
+                                        accumulatedZoom *= zoom
+                                        if (!hasChangedInThisGesture) {
+                                            if (accumulatedZoom > 1.25f) {
+                                                val newCols = (gridColumnCount - 1).coerceIn(2, 4)
+                                                if (newCols != gridColumnCount) {
+                                                    onGridColumnsChanged(newCols)
+                                                }
+                                                hasChangedInThisGesture = true
+                                            } else if (accumulatedZoom < 0.75f) {
+                                                val newCols = (gridColumnCount + 1).coerceIn(2, 4)
+                                                if (newCols != gridColumnCount) {
+                                                    onGridColumnsChanged(newCols)
+                                                }
+                                                hasChangedInThisGesture = true
                                             }
-                                            hasChangedInThisGesture = true
-                                        } else if (accumulatedZoom < 0.75f) {
-                                            val newCols = (gridColumnCount + 1).coerceIn(2, 4)
-                                            if (newCols != gridColumnCount) {
-                                                onGridColumnsChanged(newCols)
-                                            }
-                                            hasChangedInThisGesture = true
                                         }
+                                        event.changes.forEach { if (it.pressed) it.consume() }
+                                    } else {
+                                        accumulatedZoom = 1f
+                                        hasChangedInThisGesture = false
                                     }
-                                    event.changes.forEach { if (it.pressed) it.consume() }
-                                } else {
-                                    accumulatedZoom = 1f
-                                    hasChangedInThisGesture = false
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    },
-                contentPadding = PaddingValues(
-                    start = 10.dp,
-                    end = 10.dp,
-                    top = contentPadding.calculateTopPadding() + 10.dp,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 60.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    items = paginatedPosts,
-                    key = { it.postId },
-                    contentType = { "HistoryGridCard" }
-                ) { post ->
-                    val fav = isFavorite(post.postId)
-                    val context = LocalContext.current
-                    HistoryGridCard(
-                        post = post,
-                        isFavorite = fav,
-                        gridColumnCount = gridColumnCount,
-                        onClick = { onPostClick(post) },
-                        onLongClick = {
-                            showPostOptions(
-                                context = context,
-                                post = post,
-                                viewModel = mainViewModel,
-                                onToggleFavorite = onToggleFavorite,
-                                isFavorite = fav
-                            )
+                                } while (event.changes.any { it.pressed })
+                            }
                         },
-                        onToggleFavorite = { onToggleFavorite(post.postId) }
-                    )
+                    contentPadding = PaddingValues(
+                        start = 10.dp,
+                        end = 10.dp,
+                        top = listTopPadding,
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 60.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        items = paginatedPosts,
+                        key = { it.postId },
+                        contentType = { "HistoryGridCard" }
+                    ) { post ->
+                        val fav = isFavorite(post.postId)
+                        val context = LocalContext.current
+                        HistoryGridCard(
+                            post = post,
+                            isFavorite = fav,
+                            gridColumnCount = gridColumnCount,
+                            onClick = { onPostClick(post) },
+                            onLongClick = {
+                                showPostOptions(
+                                    context = context,
+                                    post = post,
+                                    viewModel = mainViewModel,
+                                    onToggleFavorite = onToggleFavorite,
+                                    isFavorite = fav
+                                )
+                            },
+                            onToggleFavorite = { onToggleFavorite(post.postId) }
+                        )
+                    }
                 }
             }
         }
@@ -484,14 +536,21 @@ fun HistoryListCard(
             Column(
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = "@${post.username}",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "@${post.username}",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    PlatformBadge(platform = post.platform)
+                }
                 
                 Spacer(modifier = Modifier.height(4.dp))
                 
@@ -642,8 +701,43 @@ fun HistoryGridCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+
+                // Subtle platform badge at bottom-start
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                ) {
+                    PlatformBadge(platform = post.platform, compact = true)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun PlatformBadge(
+    platform: String,
+    compact: Boolean = false
+) {
+    val isFacebook = platform.equals("FACEBOOK", ignoreCase = true)
+    val badgeColor = if (isFacebook) Color(0xFF1877F2) else MaterialTheme.colorScheme.primary
+    val label = if (compact) {
+        if (isFacebook) "FB" else "IG"
+    } else {
+        if (isFacebook) "Facebook" else "Instagram"
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (compact) Color.Black.copy(alpha = 0.6f) else badgeColor.copy(alpha = 0.14f)
+    ) {
+        Text(
+            text = label,
+            color = if (compact) Color.White else badgeColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 

@@ -2,86 +2,104 @@ package com.devson.vedinsta.repository
 
 import android.content.Context
 import android.util.Log
-import com.devson.vedinsta.extractor.InstagramNativeExtractor
+import com.devson.vedinsta.core.contract.ExtractionException
+import com.devson.vedinsta.core.contract.MediaPlatform
+import com.devson.vedinsta.core.contract.MediaType
+import com.devson.vedinsta.core.contract.UnifiedMediaItem
+import com.devson.vedinsta.core.contract.UnifiedPostResult
+import com.devson.vedinsta.extractor.AuthRequiredException
 import com.devson.vedinsta.model.ExtractedMediaNode
-import com.devson.vedinsta.model.MediaQuality
-import com.devson.vedinsta.model.ThumbnailQuality
-import com.devson.vedinsta.model.InstagramResponse
-import com.google.gson.Gson
+import com.devson.vedinsta.model.ExtractedPost
+import com.devson.vedinsta.model.MediaVariant
+import com.devson.vedinsta.model.QualityOption
+import com.devson.vedinsta.util.UrlSanitizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MediaFetcherRepository(private val context: Context) {
 
-    private val gson = Gson()
+    private val mediaRouter by lazy { UnifiedMediaRouter.createDefault(context.applicationContext) }
 
     /**
-     * Executes native media extraction and returns the list of ExtractedMediaNode objects.
+     * Executes multi-platform media extraction via [UnifiedMediaRouter] and returns [ExtractedPost].
+     * Facebook URLs bypass Instagram quota, session, and human-emulation delay checks completely.
      */
-    suspend fun fetchMedia(urlOrShortcode: String): com.devson.vedinsta.model.ExtractedPost = withContext(Dispatchers.IO) {
+    suspend fun fetchMedia(urlOrShortcode: String): ExtractedPost = withContext(Dispatchers.IO) {
         try {
-            val cookieFile = File(context.filesDir, "instagram_cookies.txt")
-            val prefs = context.getSharedPreferences("VedInstaPrefs", Context.MODE_PRIVATE)
-            val customUserAgent = prefs.getString("custom_user_agent", "") ?: ""
-            val customIgAppId = prefs.getString("custom_ig_app_id", "") ?: ""
-            val networkTimeoutSeconds = prefs.getInt("network_timeout_seconds", 15)
-
-            val qualityPrefStr = prefs.getString("user_quality_preference", "HIGH") ?: "HIGH"
-            val userQualityPreference = try {
-                MediaQuality.valueOf(qualityPrefStr)
-            } catch (e: Exception) {
-                MediaQuality.HIGH
+            val trimmed = urlOrShortcode.trim()
+            val detectedPlatform = mediaRouter.detectPlatform(trimmed)
+            val targetInput = if (detectedPlatform == MediaPlatform.UNKNOWN &&
+                UrlSanitizer.extractBaseShortcode(trimmed) != null
+            ) {
+                UrlSanitizer.sanitizeInstagramUrl(trimmed)
+            } else {
+                trimmed
             }
 
-            val thumbnailPrefStr = prefs.getString("thumbnail_quality_preference", "LOWEST") ?: "LOWEST"
-            val thumbnailQualityPreference = try {
-                ThumbnailQuality.valueOf(thumbnailPrefStr)
-            } catch (e: Exception) {
-                ThumbnailQuality.LOWEST
-            }
-
-            val resultJson = InstagramNativeExtractor.getMediaUrls(
-                url = urlOrShortcode,
-                cookieFilePath = cookieFile.absolutePath,
-                userAgent = customUserAgent,
-                appId = customIgAppId,
-                timeoutSeconds = networkTimeoutSeconds,
-                userQualityPreference = userQualityPreference,
-                thumbnailQualityPreference = thumbnailQualityPreference
+            // Facebook extraction is 100% public: bypass DownloadQuotaManager, delays, and IG session checks.
+            val unifiedResult = mediaRouter.extractMedia(targetInput)
+            Log.d(
+                "MediaFetcherRepository",
+                "UnifiedMediaRouter extracted ${unifiedResult.media.size} item(s) for ${unifiedResult.platform.displayName}"
             )
-            Log.d("MediaFetcherRepository", "getMediaUrls returned: $resultJson")
 
-            val response = gson.fromJson(resultJson, InstagramResponse::class.java)
-                ?: throw Exception("Failed to parse extractor response")
-
-            if (response.status != "success") {
-                val message = response.message ?: "Unknown error"
-                if (response.status == "login_required") {
-                    throw com.devson.vedinsta.extractor.AuthRequiredException(message)
-                }
-                throw Exception(message)
-            }
-
-            val username = response.username ?: "unknown"
-            val caption = response.caption
-            val postId = response.shortcode ?: "unknown"
-            val results = response.media ?: emptyList()
-
-            val firstError = results.firstOrNull()?.error
-            if (firstError != null) {
-                throw Exception(firstError)
-            }
-
-            com.devson.vedinsta.model.ExtractedPost(
-                mediaList = results,
-                username = username,
-                caption = caption,
-                postId = postId
-            )
+            mapUnifiedResultToExtractedPost(unifiedResult)
+        } catch (e: ExtractionException.AuthRequired) {
+            throw AuthRequiredException(e.message ?: "Authentication required")
+        } catch (e: ExtractionException.PrivateOrUnavailable) {
+            throw e
+        } catch (e: ExtractionException) {
+            Log.e("MediaFetcherRepository", "Extraction error via UnifiedMediaRouter", e)
+            throw Exception(e.message ?: "Extraction failed", e)
         } catch (e: Exception) {
-            Log.e("MediaFetcherRepository", "Error fetching media via native extractor", e)
+            Log.e("MediaFetcherRepository", "Error fetching media via UnifiedMediaRouter", e)
             throw e
         }
+    }
+
+    private fun mapUnifiedResultToExtractedPost(result: UnifiedPostResult): ExtractedPost {
+        val nodes = result.media.mapIndexed { idx, item ->
+            mapUnifiedItemToNode(item, idx + 1)
+        }
+        return ExtractedPost(
+            mediaList = nodes,
+            username = result.author.ifBlank { "unknown" },
+            caption = result.caption,
+            postId = result.postId.ifBlank { "unknown" }
+        )
+    }
+
+    private fun mapUnifiedItemToNode(item: UnifiedMediaItem, index: Int): ExtractedMediaNode {
+        val typeStr = if (item.mediaType == MediaType.VIDEO) "video" else "image"
+        val sdUrl = item.sdUrl
+        val qualityOptions = buildList {
+            if (item.url.isNotEmpty()) {
+                add(QualityOption(url = item.url, width = item.width, height = item.height))
+            }
+            if (!sdUrl.isNullOrEmpty() && sdUrl != item.url) {
+                add(QualityOption(url = sdUrl))
+            }
+        }
+        val variants = buildList {
+            if (item.url.isNotEmpty()) {
+                val label = if (!sdUrl.isNullOrEmpty()) "HD" else "Original"
+                add(MediaVariant(url = item.url, resolutionLabel = label))
+            }
+            if (!sdUrl.isNullOrEmpty() && sdUrl != item.url) {
+                add(MediaVariant(url = sdUrl, resolutionLabel = "SD"))
+            }
+        }
+
+        return ExtractedMediaNode(
+            thumbnailUrl = item.thumbnailUrl ?: item.url,
+            downloadVariants = variants,
+            downloadUrls = listOfNotNull(item.url.takeIf { it.isNotEmpty() }, sdUrl),
+            url = item.url,
+            type = typeStr,
+            width = item.width,
+            height = item.height,
+            index = index,
+            qualities = qualityOptions
+        )
     }
 }

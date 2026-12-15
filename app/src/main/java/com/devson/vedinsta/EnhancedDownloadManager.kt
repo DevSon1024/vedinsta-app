@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import com.devson.vedinsta.extractor.facebook.FacebookPublicExtractor
 import com.devson.vedinsta.repository.SecurePreferences
 
 class EnhancedDownloadManager(
@@ -50,26 +51,41 @@ class EnhancedDownloadManager(
                 .writeTimeout(60, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true)
                 .addInterceptor { chain ->
-                    val context = VedInstaApplication.instance
-                    val securePrefs = SecurePreferences(context)
-                    val userAgent = securePrefs.getUserAgent() ?: "Mozilla/5.0 (Linux; Android 12; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 308.0.0.34.113 Android"
                     val originalRequest = chain.request()
-                    val newRequest = originalRequest.newBuilder()
-                        .header("User-Agent", userAgent)
-                        .header("Accept", "*/*")
-                        .header("Accept-Language", "en-US,en;q=0.9")
-                        .header("Accept-Encoding", "gzip, deflate, br")
-                        .header("Connection", "keep-alive")
-                        .header("Referer", "https://www.instagram.com/")
-                        .header("Origin", "https://www.instagram.com")
-                        .header("Sec-Fetch-Dest", "empty")
-                        .header("Sec-Fetch-Mode", "cors")
-                        .header("Sec-Fetch-Site", "cross-site")
-                        .header("sec-ch-ua", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"")
-                        .header("sec-ch-ua-mobile", "?1")
-                        .header("sec-ch-ua-platform", "\"Android\"")
-                        .removeHeader("DNT")
-                        .build()
+                    val host = originalRequest.url.host.lowercase()
+                    val isFacebookCdn = host.contains("fbcdn.net") || host.contains("facebook.com")
+
+                    val newRequest = if (isFacebookCdn) {
+                        originalRequest.newBuilder()
+                            .header("User-Agent", FacebookPublicExtractor.USER_AGENT)
+                            .header("Accept", "*/*")
+                            .header("Accept-Language", "en-US,en;q=0.9")
+                            .header("Referer", "https://www.facebook.com/")
+                            .header("Origin", "https://www.facebook.com")
+                            .removeHeader("DNT")
+                            .build()
+                    } else {
+                        val context = VedInstaApplication.instance
+                        val securePrefs = SecurePreferences(context)
+                        val userAgent = securePrefs.getUserAgent()
+                            ?: "Mozilla/5.0 (Linux; Android 12; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 308.0.0.34.113 Android"
+                        originalRequest.newBuilder()
+                            .header("User-Agent", userAgent)
+                            .header("Accept", "*/*")
+                            .header("Accept-Language", "en-US,en;q=0.9")
+                            .header("Accept-Encoding", "gzip, deflate, br")
+                            .header("Connection", "keep-alive")
+                            .header("Referer", "https://www.instagram.com/")
+                            .header("Origin", "https://www.instagram.com")
+                            .header("Sec-Fetch-Dest", "empty")
+                            .header("Sec-Fetch-Mode", "cors")
+                            .header("Sec-Fetch-Site", "cross-site")
+                            .header("sec-ch-ua", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"")
+                            .header("sec-ch-ua-mobile", "?1")
+                            .header("sec-ch-ua-platform", "\"Android\"")
+                            .removeHeader("DNT")
+                            .build()
+                    }
                     chain.proceed(newRequest)
                 }
                 .build()

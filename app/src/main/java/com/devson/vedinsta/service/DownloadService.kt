@@ -373,12 +373,21 @@ class DownloadService : Service() {
         var downloadSuccess = false
         var fileToClean: File? = null
         try {
-            val securePrefs = SecurePreferences(applicationContext)
-            val userAgent = securePrefs.getUserAgent() ?: USER_AGENT
-            val request = Request.Builder()
+            val isFacebookCdn = url.contains("fbcdn.net", ignoreCase = true) ||
+                url.contains("facebook.com", ignoreCase = true)
+            val userAgent = if (isFacebookCdn) {
+                com.devson.vedinsta.extractor.facebook.FacebookPublicExtractor.USER_AGENT
+            } else {
+                val securePrefs = SecurePreferences(applicationContext)
+                securePrefs.getUserAgent() ?: USER_AGENT
+            }
+            val requestBuilder = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
-                .build()
+            if (isFacebookCdn) {
+                requestBuilder.header("Referer", "https://www.facebook.com/")
+            }
+            val request = requestBuilder.build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -807,6 +816,16 @@ class DownloadService : Service() {
                         ""
                     }
 
+                    val detectedPlatform = if (
+                        postUrl.contains("facebook.com", ignoreCase = true) ||
+                        postUrl.contains("fb.watch", ignoreCase = true) ||
+                        postUrl.contains("fb.com", ignoreCase = true)
+                    ) {
+                        "FACEBOOK"
+                    } else {
+                        "INSTAGRAM"
+                    }
+
                     val newPost = com.devson.vedinsta.database.DownloadedPost(
                         postId = postId,
                         postUrl = postUrl,
@@ -816,7 +835,8 @@ class DownloadService : Service() {
                         hasVideo = hasVideo,
                         username = username,
                         caption = caption,
-                        mediaPaths = downloadedFiles.distinct()
+                        mediaPaths = downloadedFiles.distinct(),
+                        platform = detectedPlatform
                     )
                     dao.insert(newPost)
                     Log.d(TAG, "Inserted new post $postId in DB with ${downloadedFiles.size} media.")

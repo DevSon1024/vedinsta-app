@@ -9,7 +9,9 @@ import com.devson.vedinsta.model.MediaItem
 import com.devson.vedinsta.model.ExtractedMediaNode
 import com.devson.vedinsta.model.ExtractedPost
 import com.devson.vedinsta.model.MediaQuality
+import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.repository.MediaFetcherRepository
+import com.devson.vedinsta.repository.UnifiedMediaRouter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +47,7 @@ sealed class DuplicateLinkState {
 class MediaExtractionViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MediaFetcherRepository(application.applicationContext)
+    private val mediaRouter = UnifiedMediaRouter.createDefault(application.applicationContext)
     private val app = application as VedInstaApplication
     private val postDao = com.devson.vedinsta.database.AppDatabase.getDatabase(application).downloadedPostDao()
 
@@ -85,6 +88,13 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
     private val _authDialogState = MutableStateFlow<AuthDialogState>(AuthDialogState.Hidden)
     val authDialogState: StateFlow<AuthDialogState> = _authDialogState.asStateFlow()
 
+    private val _privateOrUnavailableMessage = MutableStateFlow<String?>(null)
+    val privateOrUnavailableMessage: StateFlow<String?> = _privateOrUnavailableMessage.asStateFlow()
+
+    fun dismissPrivateOrUnavailableDialog() {
+        _privateOrUnavailableMessage.value = null
+    }
+
     val showAuthRequiredDialog: StateFlow<Boolean> = _authDialogState.map { it != AuthDialogState.Hidden }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -113,32 +123,40 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         forceDownload: Boolean = false
     ) {
         if (urlOrShortcode.isBlank()) {
-            _extractionState.value = ExtractionState.Error("Please enter a valid Instagram URL or shortcode")
+            _extractionState.value = ExtractionState.Error("Please enter a valid Instagram or Facebook URL")
             return
         }
         lastExtractedUrl = urlOrShortcode
 
-        refreshQuota()
-        val currentQuota = _quotaState.value
-        if (currentQuota is DownloadQuotaManager.QuotaStatus.Exceeded) {
-            val limitWord = when (currentQuota.limitType) {
-                DownloadQuotaManager.LimitType.HOURLY -> "Hourly"
-                DownloadQuotaManager.LimitType.DAILY -> "Daily"
-                DownloadQuotaManager.LimitType.WEEKLY -> "Weekly"
+        val detectedPlatform = mediaRouter.detectPlatform(urlOrShortcode)
+        if (detectedPlatform != MediaPlatform.FACEBOOK) {
+            refreshQuota()
+            val currentQuota = _quotaState.value
+            if (currentQuota is DownloadQuotaManager.QuotaStatus.Exceeded) {
+                val limitWord = when (currentQuota.limitType) {
+                    DownloadQuotaManager.LimitType.HOURLY -> "Hourly"
+                    DownloadQuotaManager.LimitType.DAILY -> "Daily"
+                    DownloadQuotaManager.LimitType.WEEKLY -> "Weekly"
+                }
+                _extractionState.value = ExtractionState.Error("$limitWord quota limit reached. You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again.")
+                return
             }
-            _extractionState.value = ExtractionState.Error("$limitWord quota limit reached. You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again.")
-            return
         }
 
         viewModelScope.launch {
             if (!forceDownload) {
-                val shortcode = com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
+                val shortcode = mediaRouter.getCanonicalId(urlOrShortcode)
+                    ?: com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
                 if (!shortcode.isNullOrBlank()) {
                     val existingPost = kotlinx.coroutines.withContext(Dispatchers.IO) {
                         postDao.getPostByShortcode(shortcode)
                     }
                     if (existingPost != null) {
-                        val cleanUrl = com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(urlOrShortcode)
+                        val cleanUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                            mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode
+                        } else {
+                            com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(urlOrShortcode)
+                        }
                         _duplicateLinkState.value = DuplicateLinkState.DuplicateFound(
                             sanitizedUrl = cleanUrl,
                             originalInput = urlOrShortcode,
@@ -166,14 +184,24 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     (item.index ?: 1) to defaultUrl
                 }
                 _chosenQualities.value = defaultQualities
+            } catch (e: com.devson.vedinsta.core.contract.ExtractionException.PrivateOrUnavailable) {
+                if (e.platform == MediaPlatform.FACEBOOK) {
+                    val fbMessage = "This Facebook post is private, deleted, or requires login and cannot be downloaded."
+                    _privateOrUnavailableMessage.value = fbMessage
+                    _extractionState.value = ExtractionState.Error(fbMessage)
+                } else {
+                    _extractionState.value = ExtractionState.Error(e.message ?: "Post is private or unavailable")
+                }
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
                 _extractionState.value = ExtractionState.Error(errorMessage)
-                val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
-                if (securePrefs.hasValidSession()) {
-                    _authDialogState.value = AuthDialogState.RequiresActivation
-                } else {
-                    _authDialogState.value = AuthDialogState.RequiresLogin
+                if (detectedPlatform != MediaPlatform.FACEBOOK) {
+                    val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
+                    if (securePrefs.hasValidSession()) {
+                        _authDialogState.value = AuthDialogState.RequiresActivation
+                    } else {
+                        _authDialogState.value = AuthDialogState.RequiresLogin
+                    }
                 }
             } catch (e: Exception) {
                 val errorMessage = e.message ?: "Extraction failed"

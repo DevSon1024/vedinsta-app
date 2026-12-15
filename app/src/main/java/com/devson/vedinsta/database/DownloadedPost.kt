@@ -22,7 +22,8 @@ data class DownloadedPost(
     val hasVideo: Boolean = false,
     val username: String = "unknown",
     val caption: String? = null,
-    val mediaPaths: List<String> = emptyList() // Store all file paths for this post
+    val mediaPaths: List<String> = emptyList(), // Store all file paths for this post
+    val platform: String = "INSTAGRAM"
 )
 
 class Converters {

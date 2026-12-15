@@ -99,6 +99,7 @@ fun MainAppScreen(
     val showRateLimitDialog by extractionViewModel.showRateLimitDialog.collectAsStateWithLifecycle()
     val showAuthRequiredDialog by extractionViewModel.showAuthRequiredDialog.collectAsStateWithLifecycle()
     val authDialogState by extractionViewModel.authDialogState.collectAsStateWithLifecycle()
+    val privateOrUnavailableMessage by extractionViewModel.privateOrUnavailableMessage.collectAsStateWithLifecycle()
     val isVpnActive by mainViewModel.isVpnActive.collectAsStateWithLifecycle()
     val isNetworkChanged by mainViewModel.isNetworkChanged.collectAsStateWithLifecycle()
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
@@ -117,17 +118,21 @@ fun MainAppScreen(
         mainViewModel.toggleFavorite(postId)
     }
 
+    val mediaRouter = remember(context) { com.devson.vedinsta.repository.UnifiedMediaRouter.createDefault(context) }
     val onFabAction: () -> Unit = {
         if (extractionState !is ExtractionState.Loading) {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val clip = clipboard.primaryClip
             val rawText = clip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-            val isInstagramUrl = rawText.contains("instagram.com", ignoreCase = true) ||
-                rawText.contains("instagr.am", ignoreCase = true)
-            if (rawText.isNotEmpty() && isInstagramUrl) {
+            val detectedPlatform = if (rawText.isNotEmpty()) {
+                mediaRouter.detectPlatform(rawText)
+            } else {
+                com.devson.vedinsta.core.contract.MediaPlatform.UNKNOWN
+            }
+            if (detectedPlatform != com.devson.vedinsta.core.contract.MediaPlatform.UNKNOWN) {
                 extractionViewModel.extractMedia(rawText, authViewModel)
             } else {
-                Toast.makeText(context, "Please copy an Instagram link first!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Please copy an Instagram or Facebook link first!", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -417,6 +422,9 @@ fun MainAppScreen(
                         isFavorite = isFavoriteHelper,
                         onToggleFavorite = toggleFavoriteHelper,
                         onFabAction = onFabAction,
+                        onExtractUrl = { url ->
+                            extractionViewModel.extractMedia(url, authViewModel)
+                        },
                         onPostClick = { post ->
                             navController.navigate(Screen.PostView.createRoute(post.postId))
                         },
@@ -699,6 +707,28 @@ fun MainAppScreen(
                         }
                     )
                 }
+            }
+
+            privateOrUnavailableMessage?.let { unavailableMsg ->
+                AlertDialog(
+                    onDismissRequest = { extractionViewModel.dismissPrivateOrUnavailableDialog() },
+                    title = {
+                        Text(
+                            text = "Facebook Post Unavailable",
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    text = {
+                        Text(text = unavailableMsg)
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { extractionViewModel.dismissPrivateOrUnavailableDialog() }
+                        ) {
+                            Text("OK")
+                        }
+                    }
+                )
             }
 
             var showVpnWarningDialog by remember { mutableStateOf(false) }
