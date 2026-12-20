@@ -5,6 +5,7 @@ add_library(
     vedinsta_native
     SHARED
     native_bridge.cpp
+    html_scanner.cpp
 )
 
 find_library(

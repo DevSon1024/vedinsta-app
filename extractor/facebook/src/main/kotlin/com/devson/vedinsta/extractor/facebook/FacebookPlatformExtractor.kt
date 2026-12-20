@@ -3,6 +3,7 @@ package com.devson.vedinsta.extractor.facebook
 import com.devson.vedinsta.core.contract.ExtractionException
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.core.contract.PlatformExtractor
+import com.devson.vedinsta.core.contract.ScriptScanner
 import com.devson.vedinsta.core.contract.UnifiedPostResult
 import okhttp3.OkHttpClient
 import java.net.URI
@@ -12,7 +13,8 @@ import java.net.URI
  */
 class FacebookPlatformExtractor(
     private val client: OkHttpClient = FacebookPublicExtractor.createClient(),
-    private val cookieProvider: () -> Pair<String, String>? = { null }
+    private val cookieProvider: () -> Pair<String, String>? = { null },
+    private val scriptScanner: ScriptScanner? = null
 ) : PlatformExtractor {
 
     override val platform: MediaPlatform = MediaPlatform.FACEBOOK
@@ -52,7 +54,11 @@ class FacebookPlatformExtractor(
             throw ExtractionException.UnsupportedUrl(url)
         }
         return try {
-            FacebookPublicExtractor.extract(url = url, client = client)
+            FacebookPublicExtractor.extract(
+                url = url,
+                client = client,
+                scriptScanner = scriptScanner
+            )
         } catch (e: ExtractionException.AuthRequired) {
             val session = cookieProvider()
             if (session != null) {
@@ -60,7 +66,8 @@ class FacebookPlatformExtractor(
                     url = url,
                     cookieHeader = session.first,
                     userAgent = session.second,
-                    client = client
+                    client = client,
+                    scriptScanner = scriptScanner
                 )
             } else {
                 throw e

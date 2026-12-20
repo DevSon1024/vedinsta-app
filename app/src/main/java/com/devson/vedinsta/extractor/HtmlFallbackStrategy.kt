@@ -6,6 +6,7 @@ import com.devson.vedinsta.model.MediaQuality
 import com.devson.vedinsta.model.MediaVariant
 import com.devson.vedinsta.model.QualityOption
 import com.devson.vedinsta.model.ThumbnailQuality
+import com.devson.vedinsta.nativeengine.NativeEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -48,11 +49,23 @@ class HtmlFallbackStrategy : PublicExtractionStrategy {
                 // Ignore and fall through to OpenGraph meta tag scraping
             }
 
-            // 2. OpenGraph meta tag fallback
-            val doc = Jsoup.parse(htmlBody)
-
-            val videoUrl = doc.select("meta[property=og:video]").attr("content")
-            val imageUrl = doc.select("meta[property=og:image]").attr("content")
+            // 2. OpenGraph meta tag fallback (use zero-GC native scanner when available)
+            val videoUrl: String
+            val imageUrl: String
+            val ogTitle: String
+            val ogDescription: String
+            if (NativeEngine.isAvailable) {
+                videoUrl = NativeEngine.extractMetaTag(htmlBody, "og:video").orEmpty()
+                imageUrl = NativeEngine.extractMetaTag(htmlBody, "og:image").orEmpty()
+                ogTitle = NativeEngine.extractMetaTag(htmlBody, "og:title").orEmpty()
+                ogDescription = NativeEngine.extractMetaTag(htmlBody, "og:description").orEmpty()
+            } else {
+                val doc = Jsoup.parse(htmlBody)
+                videoUrl = doc.select("meta[property=og:video]").attr("content")
+                imageUrl = doc.select("meta[property=og:image]").attr("content")
+                ogTitle = doc.select("meta[property=og:title]").attr("content")
+                ogDescription = doc.select("meta[property=og:description]").attr("content")
+            }
 
             if (videoUrl.isEmpty() && imageUrl.isEmpty()) {
                 throw IOException("No media found in HTML meta tags (both og:video and og:image are empty).")
@@ -82,7 +95,6 @@ class HtmlFallbackStrategy : PublicExtractionStrategy {
             )
 
             // Extract username from og:title or description
-            val ogTitle = doc.select("meta[property=og:title]").attr("content")
             val username = if (ogTitle.isNotEmpty()) {
                 val match = Regex("([^ ]+) on Instagram").find(ogTitle)
                     ?: Regex("by ([^ ]+)").find(ogTitle)
@@ -92,7 +104,6 @@ class HtmlFallbackStrategy : PublicExtractionStrategy {
             }
 
             // Extract caption from og:description
-            val ogDescription = doc.select("meta[property=og:description]").attr("content")
             val caption = ogDescription.ifEmpty { "" }
 
             return@withContext ExtractedPost(

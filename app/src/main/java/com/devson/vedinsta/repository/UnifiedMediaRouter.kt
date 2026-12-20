@@ -4,10 +4,12 @@ import android.content.Context
 import com.devson.vedinsta.core.contract.ExtractionException
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.core.contract.PlatformExtractor
+import com.devson.vedinsta.core.contract.ScriptScanner
 import com.devson.vedinsta.core.contract.UnifiedPostResult
 import com.devson.vedinsta.extractor.InstagramPlatformExtractor
 import com.devson.vedinsta.extractor.facebook.FacebookPlatformExtractor
 import com.devson.vedinsta.extractor.facebook.FacebookPublicExtractor
+import com.devson.vedinsta.nativeengine.NativeEngine
 
 /**
  * Central platform-agnostic router that parses noisy Share Sheet text, identifies the target
@@ -36,6 +38,16 @@ class UnifiedMediaRouter(
                             } else {
                                 null
                             }
+                        },
+                        scriptScanner = object : ScriptScanner {
+                            override val isAvailable: Boolean
+                                get() = NativeEngine.isAvailable
+
+                            override suspend fun extractDataSjsScripts(html: String): List<String>? =
+                                NativeEngine.extractDataSjsScripts(html)
+
+                            override suspend fun extractMetaTag(html: String, propertyName: String): String? =
+                                NativeEngine.extractMetaTag(html, propertyName)
                         }
                     )
                 )
