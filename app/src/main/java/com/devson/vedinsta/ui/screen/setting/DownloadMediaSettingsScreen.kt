@@ -5,13 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -136,47 +133,6 @@ fun DownloadMediaSettingsScreen(
                     )
                 }
             }
-
-            // 3. Files & Naming Group
-            ExpressiveSettingsGroup(title = "Files & Naming") {
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "Custom Filename Template",
-                        subtitle = "Preview: ${settingsViewModel.buildFilenamePreview(savedTemplate)}",
-                        icon = Icons.Default.DriveFileRenameOutline,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = {
-                            settingsViewModel.initCustomFilenameDialog(savedTemplate)
-                            showCustomDialog = true
-                        }
-                    )
-                }
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "Available Filename Tags",
-                        subtitle = "View {username}, {short_id}, {milliseconds}, and {date} placeholders",
-                        icon = Icons.Default.Tag,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        onClick = { showTagsSheet = true }
-                    )
-                }
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "Storage & Directories",
-                        subtitle = "Configure image/video save folders and template presets",
-                        icon = Icons.Default.FolderOpen,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = onNavigateToStorageSettings
-                    )
-                }
-            }
-
             Spacer(modifier = Modifier.height(24.dp))
         }
     }

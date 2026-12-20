@@ -546,19 +546,22 @@ fun MainAppScreen(
                     SettingsScreen(
                         settingsViewModel = settingsViewModel,
                         onNavigateBack = { navController.popBackStack() },
-                        onNavigateToAbout = { navController.navigate(Screen.About.route) },
-                        onNavigateToAppearance = { navController.navigate(Screen.Appearance.route) },
-                        onNavigateToPrivacyPolicy = { navController.navigate(Screen.PrivacyPolicy.route) },
-                        onNavigateToAdvancedSettings = { navController.navigate(Screen.AdvancedSettings.route) },
-                        onNavigateToSecurityLimits = { navController.navigate(Screen.SecurityLimits.route) },
-                        onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) },
-                        onNavigateToEngineSettings = { navController.navigate(Screen.EngineSettings.route) },
-                        onNavigateToDownloadMediaSettings = { navController.navigate(Screen.DownloadMediaSettings.route) },
+                        onNavigateToAbout = { navController.navigateSafely(Screen.About.route) },
+                        onNavigateToAppearance = { navController.navigateSafely(Screen.Appearance.route) },
+                        onNavigateToPrivacyPolicy = { navController.navigateSafely(Screen.PrivacyPolicy.route) },
+                        onNavigateToAdvancedSettings = { navController.navigateSafely(Screen.AdvancedSettings.route) },
+                        onNavigateToSecurityLimits = { navController.navigateSafely(Screen.SecurityLimits.route) },
+                        onNavigateToStorageSettings = { navController.navigateSafely(Screen.StorageSettings.route) },
+                        onNavigateToEngineSettings = { navController.navigateSafely(Screen.EngineSettings.route) },
+                        onNavigateToDownloadMediaSettings = { navController.navigateSafely(Screen.DownloadMediaSettings.route) },
                         onNavigateToSessions = {
                             scope.launch { pagerState.animateScrollToPage(4) }
                             navController.popBackStack(Screen.MainPager.route, inclusive = false)
                         },
-                        onNavigateToWhatsAppSaver = { navController.navigate(Screen.WhatsAppSaver.route) },
+                        onNavigateToWhatsAppSaver = {
+                            scope.launch { pagerState.animateScrollToPage(3) }
+                            navController.popBackStack(Screen.MainPager.route, inclusive = false)
+                        },
                         onThemeChanged = onThemeChanged,
                         contentPadding = screenPadding
                     )

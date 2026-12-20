@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
@@ -130,17 +129,6 @@ fun SettingsScreen(
                         onClick = onNavigateToStorageSettings
                     )
                 }
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "WhatsApp Status Saver",
-                        subtitle = "View and save WhatsApp image & video statuses",
-                        icon = Icons.Default.PhotoLibrary,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = onNavigateToWhatsAppSaver
-                    )
-                }
             }
 
             // 2. Engine & Performance Group (always enabled)
@@ -202,17 +190,6 @@ fun SettingsScreen(
                         shape = shape,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "Sessions & Accounts",
-                        subtitle = "Manage Instagram & Facebook browser sessions",
-                        icon = Icons.Default.AccountCircle,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        onClick = onNavigateToSessions
                     )
                 }
                 item { shape ->
