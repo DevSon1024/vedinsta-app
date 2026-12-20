@@ -79,11 +79,14 @@ jobs:
           fi
 
           TAG_NAME="engine-v${VERSION_CODE}"
+          DEX_SHA256="${SHA256}"
+
+          export VERSION_CODE VERSION_NAME TAG_NAME DEX_SHA256 CHANGELOG
 
           echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
-          echo "DEX_SHA256=${SHA256}" >> "$GITHUB_ENV"
+          echo "DEX_SHA256=${DEX_SHA256}" >> "$GITHUB_ENV"
 
           python3 - <<'PY'
           import json, os
@@ -95,7 +98,7 @@ jobs:
               "minContractVersion": 1,
               "dexUrl": f"https://github.com/devson1024/vedinsta-app/releases/download/{tag_name}/extractors.dex",
               "sha256": os.environ["DEX_SHA256"],
-              "changelog": os.environ.get("INPUT_CHANGELOG") or "Updated Instagram & Facebook extractors"
+              "changelog": os.environ.get("CHANGELOG") or "Updated Instagram & Facebook extractors"
           }
           with open("version.json", "w", encoding="utf-8") as f:
               json.dump(payload, f, indent=2)
