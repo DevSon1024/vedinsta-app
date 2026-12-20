@@ -6,6 +6,8 @@ add_library(
     SHARED
     native_bridge.cpp
     html_scanner.cpp
+    media_probe.cpp
+    bitmap_ops.cpp
 )
 
 find_library(
@@ -13,7 +15,19 @@ find_library(
     log
 )
 
+find_library(
+    mediandk-lib
+    mediandk
+)
+
+find_library(
+    jnigraphics-lib
+    jnigraphics
+)
+
 target_link_libraries(
     vedinsta_native
     ${log-lib}
+    ${mediandk-lib}
+    ${jnigraphics-lib}
 )

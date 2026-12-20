@@ -1,5 +1,6 @@
 package com.devson.vedinsta.nativeengine
 
+import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -20,6 +21,10 @@ object NativeEngine {
     external fun nativeExtractDataSjsScripts(html: String): Array<String>
 
     external fun nativeExtractMetaTag(html: String, propertyName: String): String?
+
+    external fun nativeProbeVideo(fd: Int): LongArray?
+
+    external fun nativeFastDownscale(src: Bitmap, dst: Bitmap): Boolean
 
     /**
      * Safely verifies that the native library is loaded and reachable.
@@ -62,4 +67,30 @@ object NativeEngine {
                 null
             }
         }
+
+    /**
+     * Probes video metadata (`[durationMs, width, height, bitrate]`) from a file descriptor
+     * on [Dispatchers.Default]. Returns `null` if unavailable or no video track is found.
+     */
+    suspend fun probeVideo(fd: Int): LongArray? = withContext(Dispatchers.Default) {
+        if (!isAvailable || fd < 0) return@withContext null
+        try {
+            nativeProbeVideo(fd)
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        }
+    }
+
+    /**
+     * Downscales [src] into pre-allocated [dst] using native bilinear box filtering
+     * on [Dispatchers.Default]. Returns `false` if unavailable or formats are unsupported.
+     */
+    suspend fun fastDownscale(src: Bitmap, dst: Bitmap): Boolean = withContext(Dispatchers.Default) {
+        if (!isAvailable) return@withContext false
+        try {
+            nativeFastDownscale(src, dst)
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
+    }
 }
