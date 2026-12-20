@@ -13,8 +13,10 @@
             <option value="$PROJECT_DIR$/app" />
             <option value="$PROJECT_DIR$/core" />
             <option value="$PROJECT_DIR$/core/media-contract" />
+            <option value="$PROJECT_DIR$/core/native-engine" />
             <option value="$PROJECT_DIR$/extractor" />
             <option value="$PROJECT_DIR$/extractor/facebook" />
+            <option value="$PROJECT_DIR$/vedinsta-library" />
           </set>
         </option>
       </GradleProjectSettings>
