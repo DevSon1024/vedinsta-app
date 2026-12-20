@@ -142,7 +142,11 @@ fun NotificationsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(sortedNotifications, key = { it.id }) { item ->
+                items(
+                    items = sortedNotifications,
+                    key = { it.id },
+                    contentType = { it.type }
+                ) { item ->
                     val isProgress = item.type == NotificationType.DOWNLOAD_PROGRESS || item.type == NotificationType.DOWNLOAD_STARTED
                     Card(
                         modifier = Modifier

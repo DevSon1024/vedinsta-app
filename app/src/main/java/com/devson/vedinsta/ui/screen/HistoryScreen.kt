@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
+import coil.size.Precision
 import com.devson.vedinsta.database.DownloadedPost
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.getValue
@@ -499,18 +500,12 @@ fun HistoryListCard(
                 contentAlignment = Alignment.Center
             ) {
                 val context = LocalContext.current
-                val thumbnailExists = remember(post.thumbnailPath) {
-                    if (post.thumbnailPath.isEmpty()) false
-                    else {
-                        val file = File(post.thumbnailPath)
-                        file.exists() && file.canRead() && file.length() > 0
-                    }
-                }
-                if (thumbnailExists) {
+                if (post.thumbnailPath.isNotBlank()) {
                     val imageRequest = remember(post.thumbnailPath) {
                         ImageRequest.Builder(context)
                             .data(post.thumbnailPath)
                             .size(250, 250)
+                            .precision(Precision.INEXACT)
                             .crossfade(false)
                             .allowHardware(true)
                             .diskCachePolicy(CachePolicy.ENABLED)
@@ -647,18 +642,12 @@ fun HistoryGridCard(
         Box(modifier = Modifier.fillMaxSize()) {
             // Thumbnail
             val context = LocalContext.current
-            val thumbnailExists = remember(post.thumbnailPath) {
-                if (post.thumbnailPath.isEmpty()) false
-                else {
-                    val file = File(post.thumbnailPath)
-                    file.exists() && file.canRead() && file.length() > 0
-                }
-            }
-            if (thumbnailExists) {
+            if (post.thumbnailPath.isNotBlank()) {
                 val imageRequest = remember(post.thumbnailPath) {
                     ImageRequest.Builder(context)
                         .data(post.thumbnailPath)
                         .size(250, 250)
+                        .precision(Precision.INEXACT)
                         .crossfade(false)
                         .allowHardware(true)
                         .diskCachePolicy(CachePolicy.ENABLED)

@@ -14,6 +14,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import coil.request.CachePolicy
 
 import com.devson.vedinsta.database.AppDatabase
@@ -104,18 +105,24 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        val videoFrameDiskCache = DiskCache.Builder()
-            .directory(File(cacheDir, "coil_video_frames"))
-            .maxSizeBytes(20L * 1024 * 1024) // 20 MB cap – prevents storage bloat
+        val imageDiskCache = DiskCache.Builder()
+            .directory(File(cacheDir, "coil_image_cache"))
+            .maxSizeBytes(150L * 1024 * 1024) // 150 MB disk cache
+            .build()
+
+        val memoryCache = MemoryCache.Builder(this)
+            .maxSizePercent(0.25) // 25% of available heap
             .build()
 
         return ImageLoader.Builder(this)
             .components {
                 add(VideoFrameDecoder.Factory())
             }
-            .diskCache(videoFrameDiskCache) // Persist decoded frames to disk
-            .diskCachePolicy(CachePolicy.ENABLED) // Allow read & write to disk cache
-            .memoryCachePolicy(CachePolicy.ENABLED) // Keep in-memory cache as well
+            .memoryCache { memoryCache }
+            .diskCache { imageDiskCache }
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .allowHardware(true)
             .crossfade(true)
             .build()
     }

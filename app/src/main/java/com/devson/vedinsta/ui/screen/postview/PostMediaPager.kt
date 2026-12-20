@@ -155,7 +155,7 @@ fun PostMediaPager(
             contentAlignment = Alignment.Center
         ) {
             if (isVideo) {
-                PostVideoPlayer(file = file, isCurrentPage = activePage == page)
+                PostVideoPlayer(file = file, isCurrentPage = pagerState.settledPage == page)
             } else {
                 val mediaPath = file.absolutePath
                 val imageRequest = remember(mediaPath) {

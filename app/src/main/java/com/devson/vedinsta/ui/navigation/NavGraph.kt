@@ -112,7 +112,8 @@ fun MainAppScreen(
 
     val isBlurEnabled by settingsViewModel.isBlurEnabled.collectAsStateWithLifecycle()
     val blurOpacity by settingsViewModel.blurOpacity.collectAsStateWithLifecycle()
-    val blurRadius by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
+    val rawBlurRadius by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
+    val blurRadius = rawBlurRadius.coerceIn(0f, 20f)
     val isLegalNoticeAccepted by settingsViewModel.isLegalNoticeAccepted.collectAsStateWithLifecycle()
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()

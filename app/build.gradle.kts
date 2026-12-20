@@ -127,6 +127,10 @@ android {
         compose = true
     }
 
+    composeCompiler {
+        stabilityConfigurationFile.set(layout.projectDirectory.file("compose_stability_config.conf"))
+    }
+
     // Packaging - strip unused licence/metadata files to reduce APK size
     packaging {
         resources {

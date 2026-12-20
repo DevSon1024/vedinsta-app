@@ -58,3 +58,4 @@
 # --- Media Contract (Dynamic DEX Boundary) Rules ---
 -keep class com.devson.vedinsta.core.contract.** { *; }
 -keep interface com.devson.vedinsta.core.contract.** { *; }
+-keep class com.devson.vedinsta.library.VedInstaPluginEntry { *; }
