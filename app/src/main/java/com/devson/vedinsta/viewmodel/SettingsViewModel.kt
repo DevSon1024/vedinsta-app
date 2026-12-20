@@ -13,6 +13,8 @@ import com.devson.vedinsta.ui.theme.AppThemePalette
 import com.devson.vedinsta.ui.theme.AppThemePaletteHelper
 import com.devson.vedinsta.model.MediaQuality
 import com.devson.vedinsta.model.ThumbnailQuality
+import com.devson.vedinsta.plugin.ExtractorReleaseInfo
+import com.devson.vedinsta.plugin.ExtractorUpdateManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -479,6 +481,91 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun getLoggedInUsername(): String? = securePrefs.getUsername()
+
+    // --- Extractor Engine (Dynamic DEX Updater) ---
+    private val extractorUpdateManager = ExtractorUpdateManager(application)
+
+    private val _engineVersionCode = MutableStateFlow(extractorUpdateManager.getInstalledVersionCode())
+    val engineVersionCode: StateFlow<Int> = _engineVersionCode.asStateFlow()
+
+    private val _engineVersionName = MutableStateFlow(extractorUpdateManager.getInstalledVersionName())
+    val engineVersionName: StateFlow<String> = _engineVersionName.asStateFlow()
+
+    private val _isCheckingEngineUpdate = MutableStateFlow(false)
+    val isCheckingEngineUpdate: StateFlow<Boolean> = _isCheckingEngineUpdate.asStateFlow()
+
+    private val _isInstallingEngineUpdate = MutableStateFlow(false)
+    val isInstallingEngineUpdate: StateFlow<Boolean> = _isInstallingEngineUpdate.asStateFlow()
+
+    private val _availableEngineUpdate = MutableStateFlow<ExtractorReleaseInfo?>(null)
+    val availableEngineUpdate: StateFlow<ExtractorReleaseInfo?> = _availableEngineUpdate.asStateFlow()
+
+    private val _engineStatusMessage = MutableStateFlow<String?>(null)
+    val engineStatusMessage: StateFlow<String?> = _engineStatusMessage.asStateFlow()
+
+    fun checkForEngineUpdates() {
+        if (_isCheckingEngineUpdate.value || _isInstallingEngineUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingEngineUpdate.value = true
+            _engineStatusMessage.value = null
+            when (val result = extractorUpdateManager.checkForUpdates()) {
+                is ExtractorUpdateManager.CheckResult.UpdateAvailable -> {
+                    _availableEngineUpdate.value = result.release
+                }
+                is ExtractorUpdateManager.CheckResult.UpToDate -> {
+                    _engineStatusMessage.value = if (result.currentVersionCode > 0) {
+                        "Engine v${result.currentVersionCode} is up to date."
+                    } else {
+                        "No newer extractor engine updates available."
+                    }
+                }
+                is ExtractorUpdateManager.CheckResult.IncompatibleContract -> {
+                    _engineStatusMessage.value =
+                        "Update requires newer app version (contract v${result.requiredContract})."
+                }
+                is ExtractorUpdateManager.CheckResult.Error -> {
+                    _engineStatusMessage.value = result.message
+                }
+            }
+            _isCheckingEngineUpdate.value = false
+        }
+    }
+
+    fun installEngineUpdate(release: ExtractorReleaseInfo) {
+        if (_isInstallingEngineUpdate.value) return
+        viewModelScope.launch {
+            _availableEngineUpdate.value = null
+            _isInstallingEngineUpdate.value = true
+            _engineStatusMessage.value = "Downloading and verifying Engine v${release.versionCode}..."
+            when (val result = extractorUpdateManager.downloadAndInstall(release)) {
+                is ExtractorUpdateManager.InstallResult.Success -> {
+                    _engineVersionCode.value = result.versionCode
+                    _engineVersionName.value = result.versionName
+                    _engineStatusMessage.value =
+                        "Updated to Engine v${result.versionCode} (${result.versionName}). Active immediately."
+                }
+                is ExtractorUpdateManager.InstallResult.Error -> {
+                    _engineStatusMessage.value = result.message
+                }
+            }
+            _isInstallingEngineUpdate.value = false
+        }
+    }
+
+    fun dismissAvailableEngineUpdate() {
+        _availableEngineUpdate.value = null
+    }
+
+    fun resetExtractorEngine() {
+        if (_isCheckingEngineUpdate.value || _isInstallingEngineUpdate.value) return
+        viewModelScope.launch {
+            extractorUpdateManager.resetToBuiltIn()
+            _engineVersionCode.value = 0
+            _engineVersionName.value = ""
+            _availableEngineUpdate.value = null
+            _engineStatusMessage.value = "Reverted to Built-in Fallback engine."
+        }
+    }
 
     override fun onCleared() {
         super.onCleared()
