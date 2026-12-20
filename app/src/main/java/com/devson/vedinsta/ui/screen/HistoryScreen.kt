@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.devson.vedinsta.ui.safeCombinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -64,11 +66,20 @@ fun HistoryScreen(
     val observedPosts by mainViewModel.allDownloadedPosts.observeAsState(emptyList())
     val basePosts = posts ?: observedPosts
     var selectedPlatformFilter by remember { mutableStateOf("ALL") }
-    val displayPosts = remember(basePosts, selectedPlatformFilter) {
-        when (selectedPlatformFilter) {
-            "INSTAGRAM" -> basePosts.filter { it.platform.equals("INSTAGRAM", ignoreCase = true) }
-            "FACEBOOK" -> basePosts.filter { it.platform.equals("FACEBOOK", ignoreCase = true) }
-            else -> basePosts
+    var selectedMediaFilter by remember { mutableStateOf("ALL") }
+    val displayPosts = remember(basePosts, selectedPlatformFilter, selectedMediaFilter) {
+        basePosts.filter { post ->
+            val platformMatch = when (selectedPlatformFilter) {
+                "INSTAGRAM" -> post.platform.equals("INSTAGRAM", ignoreCase = true)
+                "FACEBOOK" -> post.platform.equals("FACEBOOK", ignoreCase = true)
+                else -> true
+            }
+            val mediaMatch = when (selectedMediaFilter) {
+                "VIDEO" -> post.hasVideo
+                "IMAGE" -> !post.hasVideo
+                else -> true
+            }
+            platformMatch && mediaMatch
         }
     }
 
@@ -86,6 +97,7 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(
                         start = 12.dp,
                         end = 12.dp,
@@ -103,11 +115,41 @@ fun HistoryScreen(
                     FilterChip(
                         selected = selectedPlatformFilter == key,
                         onClick = { selectedPlatformFilter = key },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
                         label = {
                             Text(
                                 text = label,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    )
+                }
+
+                listOf(
+                    "VIDEO" to "Videos",
+                    "IMAGE" to "Photos"
+                ).forEach { (key, label) ->
+                    val isSelected = selectedMediaFilter == key
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedMediaFilter = if (isSelected) "ALL" else key
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     )
@@ -434,13 +476,13 @@ fun HistoryListCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
             .safeCombinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Row(
             modifier = Modifier
@@ -452,8 +494,8 @@ fun HistoryListCard(
             Box(
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 val context = LocalContext.current

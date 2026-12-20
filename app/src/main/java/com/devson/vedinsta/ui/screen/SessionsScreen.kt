@@ -88,9 +88,9 @@ fun SessionsScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, borderColor, RoundedCornerShape(16.dp)),
+                    .border(1.dp, borderColor, RoundedCornerShape(24.dp)),
                 colors = CardDefaults.cardColors(containerColor = cardColor),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(24.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -119,15 +119,18 @@ fun SessionsScreen(
                             )
                         }
 
-                        val statusText = when (authState) {
-                            is InstagramAuthState.LoggedIn -> "ACTIVE"
-                            is InstagramAuthState.SessionExpired -> "EXPIRED"
-                            is InstagramAuthState.Checking -> "CHECKING"
-                            else -> "DISCONNECTED"
+                        val isSessionActiveState by settingsViewModel.isSessionActive.collectAsStateWithLifecycle()
+                        val statusText = when {
+                            authState is InstagramAuthState.LoggedIn && !isSessionActiveState -> "PAUSED"
+                            authState is InstagramAuthState.LoggedIn -> "ACTIVE"
+                            authState is InstagramAuthState.SessionExpired -> "EXPIRED"
+                            authState is InstagramAuthState.Checking -> "CHECKING"
+                            else -> "PUBLIC-ONLY"
                         }
-                        val pillBg = when (authState) {
-                            is InstagramAuthState.LoggedIn -> Color(0xFF2E7D32)
-                            is InstagramAuthState.SessionExpired -> Color(0xFFC62828)
+                        val pillBg = when {
+                            authState is InstagramAuthState.LoggedIn && !isSessionActiveState -> MaterialTheme.colorScheme.tertiary
+                            authState is InstagramAuthState.LoggedIn -> Color(0xFF2E7D32)
+                            authState is InstagramAuthState.SessionExpired -> Color(0xFFC62828)
                             else -> MaterialTheme.colorScheme.outline
                         }
                         Box(

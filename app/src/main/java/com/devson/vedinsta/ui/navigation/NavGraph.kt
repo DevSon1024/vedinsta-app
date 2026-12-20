@@ -60,7 +60,7 @@ import com.devson.vedinsta.ui.screen.FacebookLoginScreen
 import com.devson.vedinsta.ui.screen.InstagramLoginScreen
 import com.devson.vedinsta.ui.screen.MediaSelectionCarouselScreen
 import com.devson.vedinsta.ui.screen.NotificationsScreen
-import com.devson.vedinsta.ui.screen.PostViewScreen
+import com.devson.vedinsta.ui.screen.postview.PostViewScreen
 import com.devson.vedinsta.ui.screen.WhatsAppStatusViewScreen
 import com.devson.vedinsta.ui.screen.setting.AboutScreen
 import com.devson.vedinsta.ui.screen.setting.AdvancedSettingsScreen
