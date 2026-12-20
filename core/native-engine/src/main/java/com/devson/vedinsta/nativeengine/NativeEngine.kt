@@ -3,6 +3,8 @@ package com.devson.vedinsta.nativeengine
 import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
 
 /**
  * JNI bridge for the vedinsta_native C++ library.
@@ -25,6 +27,8 @@ object NativeEngine {
     external fun nativeProbeVideo(fd: Int): LongArray?
 
     external fun nativeFastDownscale(src: Bitmap, dst: Bitmap): Boolean
+
+    external fun nativeSha256File(filePath: String): String?
 
     /**
      * Safely verifies that the native library is loaded and reachable.
@@ -92,5 +96,33 @@ object NativeEngine {
         } catch (_: UnsatisfiedLinkError) {
             false
         }
+    }
+
+    /**
+     * Computes the lowercase hex SHA-256 digest of [file] on [Dispatchers.IO] using the
+     * native C++ streaming implementation, falling back to [MessageDigest] if unavailable.
+     */
+    suspend fun sha256File(file: File): String = withContext(Dispatchers.IO) {
+        if (isAvailable) {
+            try {
+                val nativeDigest = nativeSha256File(file.absolutePath)
+                if (nativeDigest != null) {
+                    return@withContext nativeDigest
+                }
+            } catch (_: UnsatisfiedLinkError) {
+                // Fall through to JVM MessageDigest
+            }
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65536)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { byte -> "%02x".format(byte) }
     }
 }

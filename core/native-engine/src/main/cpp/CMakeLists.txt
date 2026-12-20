@@ -8,6 +8,7 @@ add_library(
     html_scanner.cpp
     media_probe.cpp
     bitmap_ops.cpp
+    native_hash.cpp
 )
 
 find_library(
