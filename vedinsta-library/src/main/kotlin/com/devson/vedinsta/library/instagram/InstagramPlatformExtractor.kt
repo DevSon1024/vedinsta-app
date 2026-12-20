@@ -1,0 +1,463 @@
+package com.devson.vedinsta.library.instagram
+
+import com.devson.vedinsta.core.contract.ExtractionException
+import com.devson.vedinsta.core.contract.HostBridge
+import com.devson.vedinsta.core.contract.MediaPlatform
+import com.devson.vedinsta.core.contract.MediaType
+import com.devson.vedinsta.core.contract.PlatformExtractor
+import com.devson.vedinsta.core.contract.UnifiedMediaItem
+import com.devson.vedinsta.core.contract.UnifiedPostResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.jsoup.Jsoup
+import java.io.IOException
+import java.math.BigInteger
+import java.net.URI
+import java.util.concurrent.TimeUnit
+
+/**
+ * Self-contained Instagram [PlatformExtractor] for :vedinsta-library.
+ * Delegates session lookup, native HTML scanning, and logging to [HostBridge].
+ */
+class InstagramPlatformExtractor(
+    private val bridge: HostBridge,
+    private val client: OkHttpClient = defaultClient
+) : PlatformExtractor {
+
+    companion object {
+        private const val TAG = "IgPluginExtractor"
+        private const val DEFAULT_APP_ID = "936619743392459"
+        private const val DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        private val SCRIPT_SJS_REGEX = Regex("""<script[^>]*data-sjs[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+        private val APP_JSON_REGEX = Regex("""<script[^>]*type="application/json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+
+        private val defaultClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+        }
+    }
+
+    override val platform: MediaPlatform = MediaPlatform.INSTAGRAM
+
+    override fun canHandle(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+
+        val normalized = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+
+        val host = try {
+            URI(normalized).host?.lowercase().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+
+        return host == "instagram.com" ||
+            host.endsWith(".instagram.com") ||
+            host == "instagr.am" ||
+            host.endsWith(".instagr.am")
+    }
+
+    override fun extractCanonicalId(url: String): String? {
+        return extractShortcode(url).takeIf { it.isNotEmpty() }
+    }
+
+    override suspend fun extract(url: String): UnifiedPostResult = withContext(Dispatchers.IO) {
+        if (!canHandle(url)) {
+            throw ExtractionException.UnsupportedUrl(url)
+        }
+
+        val shortcode = extractShortcode(url)
+        if (shortcode.isEmpty()) {
+            throw ExtractionException.UnsupportedUrl(url)
+        }
+
+        val session = bridge.getInstagramSession()
+        if (session != null) {
+            val authResult = tryAuthenticatedApi(url, shortcode, session.first, session.second)
+            if (authResult != null) {
+                return@withContext authResult
+            }
+            bridge.log(TAG, "Authenticated API returned no items for $shortcode; falling back to public path")
+        }
+
+        extractPublicWebpage(url, shortcode)
+    }
+
+    private fun tryAuthenticatedApi(
+        sourceUrl: String,
+        shortcode: String,
+        cookieHeader: String,
+        userAgent: String
+    ): UnifiedPostResult? {
+        val mediaId = shortcodeToId(shortcode)
+        val apiUrl = "https://i.instagram.com/api/v1/media/$mediaId/info/"
+        val csrfToken = extractCookieValue(cookieHeader, "csrftoken")
+
+        val request = Request.Builder()
+            .url(apiUrl)
+            .get()
+            .header("User-Agent", userAgent.ifBlank { DEFAULT_UA })
+            .header("X-IG-App-ID", DEFAULT_APP_ID)
+            .header("X-CSRFToken", csrfToken)
+            .header("Cookie", cookieHeader)
+            .header("Referer", "https://www.instagram.com/")
+            .header("Accept", "*/*")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (response.code == 401 || response.code == 403) {
+                throw ExtractionException.AuthRequired(
+                    platform = MediaPlatform.INSTAGRAM,
+                    message = "Instagram API returned ${response.code}. Login required."
+                )
+            }
+            if (response.code == 429) {
+                throw ExtractionException.RateLimited(
+                    platform = MediaPlatform.INSTAGRAM,
+                    message = "Instagram rate limit reached (HTTP 429)."
+                )
+            }
+            if (!response.isSuccessful) {
+                return null
+            }
+
+            val body = response.body?.string().orEmpty()
+            if (body.isEmpty()) return null
+
+            val root = JSONObject(body)
+            val items = root.optJSONArray("items") ?: return null
+            if (items.length() == 0) return null
+
+            val item = items.getJSONObject(0)
+            val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
+            val caption = item.optJSONObject("caption")?.optString("text", "").orEmpty()
+            val mediaItems = parseApiItemMedia(item)
+            if (mediaItems.isEmpty()) return null
+
+            return UnifiedPostResult(
+                platform = MediaPlatform.INSTAGRAM,
+                sourceUrl = sourceUrl,
+                resolvedUrl = "https://www.instagram.com/p/$shortcode/",
+                postId = shortcode,
+                author = username,
+                caption = caption,
+                media = mediaItems,
+                requiresAuth = true
+            )
+        }
+    }
+
+    private fun extractPublicWebpage(sourceUrl: String, shortcode: String): UnifiedPostResult {
+        val pageUrl = "https://www.instagram.com/p/$shortcode/"
+        val request = Request.Builder()
+            .url(pageUrl)
+            .get()
+            .header("User-Agent", DEFAULT_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (response.code == 401 || response.code == 403 || response.code == 302) {
+                throw ExtractionException.AuthRequired(
+                    platform = MediaPlatform.INSTAGRAM,
+                    message = "Instagram webpage returned HTTP ${response.code}"
+                )
+            }
+            if (!response.isSuccessful) {
+                throw ExtractionException.NetworkError("Instagram returned HTTP ${response.code}")
+            }
+
+            val html = response.body?.string()
+                ?: throw ExtractionException.NetworkError("Empty HTML response from Instagram")
+
+            if (response.request.url.encodedPath.contains("/accounts/login/") ||
+                html.contains("\"login_required\"")
+            ) {
+                throw ExtractionException.AuthRequired(
+                    platform = MediaPlatform.INSTAGRAM,
+                    message = "Instagram redirected to login page."
+                )
+            }
+
+            // 1. Try native C++ script extraction via HostBridge, falling back to Regex
+            val sjsScripts = bridge.extractDataSjsScripts(html)
+                ?: SCRIPT_SJS_REGEX.findAll(html).map { it.groupValues[1] }.toList()
+            val candidateScripts = sjsScripts.ifEmpty {
+                APP_JSON_REGEX.findAll(html).map { it.groupValues[1] }.toList()
+            }
+
+            for (script in candidateScripts) {
+                if (!script.contains("xdt_shortcode_media") &&
+                    !script.contains("shortcode_media") &&
+                    !script.contains("xdt_api__v1__media__shortcode__web_info") &&
+                    !script.contains("xig_polaris_media")
+                ) {
+                    continue
+                }
+
+                val parsed = parseEmbeddedScript(script, sourceUrl, pageUrl, shortcode)
+                if (parsed != null && parsed.media.isNotEmpty()) {
+                    return parsed
+                }
+            }
+
+            // 2. OpenGraph meta tag fallback via HostBridge (C++), falling back to Jsoup
+            val videoUrl = bridge.extractMetaTag(html, "og:video")
+                ?: Jsoup.parse(html).select("meta[property=og:video]").attr("content").takeIf { it.isNotEmpty() }
+            val imageUrl = bridge.extractMetaTag(html, "og:image")
+                ?: Jsoup.parse(html).select("meta[property=og:image]").attr("content").takeIf { it.isNotEmpty() }
+
+            if (videoUrl.isNullOrEmpty() && imageUrl.isNullOrEmpty()) {
+                throw ExtractionException.PrivateOrUnavailable(
+                    platform = MediaPlatform.INSTAGRAM,
+                    message = "Post not found or requires login."
+                )
+            }
+
+            val isVideo = !videoUrl.isNullOrEmpty()
+            val mediaUrl = if (isVideo) videoUrl!! else imageUrl!!
+            val thumbUrl = imageUrl ?: videoUrl
+
+            val ogTitle = bridge.extractMetaTag(html, "og:title").orEmpty()
+            val author = Regex("([^ ]+) on Instagram").find(ogTitle)?.groupValues?.getOrNull(1)
+                ?: Regex("by ([^ ]+)").find(ogTitle)?.groupValues?.getOrNull(1)
+                ?: "unknown"
+            val caption = bridge.extractMetaTag(html, "og:description").orEmpty()
+
+            return UnifiedPostResult(
+                platform = MediaPlatform.INSTAGRAM,
+                sourceUrl = sourceUrl,
+                resolvedUrl = pageUrl,
+                postId = shortcode,
+                author = author,
+                caption = caption,
+                media = listOf(
+                    UnifiedMediaItem(
+                        mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
+                        url = mediaUrl,
+                        thumbnailUrl = thumbUrl
+                    )
+                ),
+                requiresAuth = false
+            )
+        }
+    }
+
+    private fun parseEmbeddedScript(
+        script: String,
+        sourceUrl: String,
+        resolvedUrl: String,
+        shortcode: String
+    ): UnifiedPostResult? {
+        val root = try {
+            JSONObject(script)
+        } catch (_: Exception) {
+            return null
+        }
+        val mediaObj = findMediaJson(root) ?: return null
+
+        // GraphQL / ShortcodeMedia format
+        if (mediaObj.has("edge_sidecar_to_children") ||
+            (mediaObj.has("display_url") && !mediaObj.has("image_versions2"))
+        ) {
+            val items = mutableListOf<UnifiedMediaItem>()
+            val edges = mediaObj.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
+            if (edges != null && edges.length() > 0) {
+                for (i in 0 until edges.length()) {
+                    val node = edges.optJSONObject(i)?.optJSONObject("node") ?: continue
+                    mapGraphQlNode(node)?.let { items.add(it) }
+                }
+            } else {
+                mapGraphQlNode(mediaObj)?.let { items.add(it) }
+            }
+            val author = mediaObj.optJSONObject("owner")?.optString("username", "unknown") ?: "unknown"
+            val caption = mediaObj.optJSONObject("edge_media_to_caption")
+                ?.optJSONArray("edges")
+                ?.optJSONObject(0)
+                ?.optJSONObject("node")
+                ?.optString("text", "")
+                .orEmpty()
+            return UnifiedPostResult(
+                platform = MediaPlatform.INSTAGRAM,
+                sourceUrl = sourceUrl,
+                resolvedUrl = resolvedUrl,
+                postId = shortcode,
+                author = author,
+                caption = caption,
+                media = items,
+                requiresAuth = false
+            )
+        }
+
+        // LegacyMediaItem format
+        val items = parseApiItemMedia(mediaObj)
+        if (items.isEmpty()) return null
+        val author = mediaObj.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
+        val caption = mediaObj.optJSONObject("caption")?.optString("text", "").orEmpty()
+        return UnifiedPostResult(
+            platform = MediaPlatform.INSTAGRAM,
+            sourceUrl = sourceUrl,
+            resolvedUrl = resolvedUrl,
+            postId = shortcode,
+            author = author,
+            caption = caption,
+            media = items,
+            requiresAuth = false
+        )
+    }
+
+    private fun findMediaJson(node: Any?): JSONObject? {
+        when (node) {
+            is JSONObject -> {
+                for (key in listOf("xdt_shortcode_media", "shortcode_media", "xig_polaris_media")) {
+                    node.optJSONObject(key)?.let { return it }
+                }
+                node.optJSONObject("xdt_api__v1__media__shortcode__web_info")
+                    ?.optJSONArray("items")
+                    ?.optJSONObject(0)
+                    ?.let { return it }
+
+                val keys = node.keys()
+                while (keys.hasNext()) {
+                    val found = findMediaJson(node.opt(keys.next()))
+                    if (found != null) return found
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until node.length()) {
+                    val found = findMediaJson(node.opt(i))
+                    if (found != null) return found
+                }
+            }
+        }
+        return null
+    }
+
+    private fun mapGraphQlNode(node: JSONObject): UnifiedMediaItem? {
+        val isVideo = node.optBoolean("is_video", false)
+        val url = if (isVideo) {
+            node.optString("video_url", "").ifEmpty { node.optString("display_url", "") }
+        } else {
+            node.optString("display_url", "")
+        }
+        if (url.isEmpty()) return null
+
+        val thumb = node.optString("display_url", "").takeIf { it.isNotEmpty() }
+        val dims = node.optJSONObject("dimensions")
+        return UnifiedMediaItem(
+            mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
+            url = url,
+            thumbnailUrl = thumb,
+            width = dims?.optInt("width", 0)?.takeIf { it > 0 },
+            height = dims?.optInt("height", 0)?.takeIf { it > 0 }
+        )
+    }
+
+    private fun parseApiItemMedia(item: JSONObject): List<UnifiedMediaItem> {
+        val result = mutableListOf<UnifiedMediaItem>()
+        val carousel = item.optJSONArray("carousel_media")
+        if (carousel != null && carousel.length() > 0) {
+            for (i in 0 until carousel.length()) {
+                val child = carousel.optJSONObject(i) ?: continue
+                mapApiSingleNode(child)?.let { result.add(it) }
+            }
+        } else {
+            mapApiSingleNode(item)?.let { result.add(it) }
+        }
+        return result
+    }
+
+    private fun mapApiSingleNode(node: JSONObject): UnifiedMediaItem? {
+        val videoVersions = node.optJSONArray("video_versions")
+        val imageCandidates = node.optJSONObject("image_versions2")?.optJSONArray("candidates")
+
+        val bestImage = imageCandidates?.optJSONObject(0)
+        val thumbUrl = bestImage?.optString("url", "")?.takeIf { it.isNotEmpty() }
+
+        if (videoVersions != null && videoVersions.length() > 0) {
+            val bestVideo = videoVersions.optJSONObject(0)
+            val videoUrl = bestVideo?.optString("url", "").orEmpty()
+            if (videoUrl.isNotEmpty()) {
+                val sdUrl = videoVersions.optJSONObject(videoVersions.length() - 1)
+                    ?.optString("url", "")
+                    ?.takeIf { it.isNotEmpty() && it != videoUrl }
+                return UnifiedMediaItem(
+                    mediaType = MediaType.VIDEO,
+                    url = videoUrl,
+                    sdUrl = sdUrl,
+                    thumbnailUrl = thumbUrl,
+                    width = bestVideo?.optInt("width", 0)?.takeIf { it > 0 },
+                    height = bestVideo?.optInt("height", 0)?.takeIf { it > 0 }
+                )
+            }
+        }
+
+        val imageUrl = bestImage?.optString("url", "").orEmpty()
+        if (imageUrl.isEmpty()) return null
+
+        return UnifiedMediaItem(
+            mediaType = MediaType.IMAGE,
+            url = imageUrl,
+            thumbnailUrl = imageUrl,
+            width = bestImage?.optInt("width", 0)?.takeIf { it > 0 },
+            height = bestImage?.optInt("height", 0)?.takeIf { it > 0 }
+        )
+    }
+
+    private fun extractShortcode(input: String): String {
+        var sc = input.trim()
+        if (sc.contains("instagram.com/", ignoreCase = true) || sc.contains("instagr.am/", ignoreCase = true)) {
+            for (segment in listOf("/p/", "/reel/", "/reels/", "/tv/")) {
+                if (sc.contains(segment, ignoreCase = true)) {
+                    sc = sc.substringAfter(segment).trimStart('/')
+                    sc = sc.substringBefore('/')
+                    sc = sc.substringBefore('?')
+                    sc = sc.substringBefore('#')
+                    return sc
+                }
+            }
+            return ""
+        }
+        return sc.substringBefore('?').substringBefore('#')
+    }
+
+    private fun shortcodeToId(sc: String): String {
+        val alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        var n = BigInteger.ZERO
+        val sixtyFour = BigInteger.valueOf(64)
+        for (c in sc) {
+            val index = alpha.indexOf(c)
+            if (index != -1) {
+                n = n.multiply(sixtyFour).add(BigInteger.valueOf(index.toLong()))
+            }
+        }
+        return n.toString()
+    }
+
+    private fun extractCookieValue(cookieHeader: String, name: String): String {
+        return cookieHeader.split(';')
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter('=')
+            .orEmpty()
+    }
+}

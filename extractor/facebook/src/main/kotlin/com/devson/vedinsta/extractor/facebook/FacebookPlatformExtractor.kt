@@ -1,6 +1,7 @@
 package com.devson.vedinsta.extractor.facebook
 
 import com.devson.vedinsta.core.contract.ExtractionException
+import com.devson.vedinsta.core.contract.HostBridge
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.core.contract.PlatformExtractor
 import com.devson.vedinsta.core.contract.ScriptScanner
@@ -16,6 +17,20 @@ class FacebookPlatformExtractor(
     private val cookieProvider: () -> Pair<String, String>? = { null },
     private val scriptScanner: ScriptScanner? = null
 ) : PlatformExtractor {
+
+    constructor(bridge: HostBridge) : this(
+        client = FacebookPublicExtractor.createClient(),
+        cookieProvider = { bridge.getFacebookSession() },
+        scriptScanner = object : ScriptScanner {
+            override val isAvailable: Boolean = true
+
+            override suspend fun extractDataSjsScripts(html: String): List<String>? =
+                bridge.extractDataSjsScripts(html)
+
+            override suspend fun extractMetaTag(html: String, propertyName: String): String? =
+                bridge.extractMetaTag(html, propertyName)
+        }
+    )
 
     override val platform: MediaPlatform = MediaPlatform.FACEBOOK
 
