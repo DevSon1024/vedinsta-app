@@ -60,17 +60,17 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    ExpressiveSettingsScaffold(
+        title = "About VedInsta",
+        onBackClick = onNavigateBack
+    ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                .padding(paddingValues),
             contentPadding = PaddingValues(
-                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp + 8.dp,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                top = 8.dp,
+                bottom = 24.dp,
                 start = 16.dp,
                 end = 16.dp
             ),
@@ -246,44 +246,6 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
-
-        // Translucent TopBar background overlay
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 64.dp)))
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
-        ) {
-            HorizontalDivider(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            )
-        }
-
-        // Transparent TopAppBar on top of the translucent overlay
-        TopAppBar(
-            title = {
-                Text(
-                    text = "About",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                titleContentColor = MaterialTheme.colorScheme.onBackground,
-                navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-            ),
-            modifier = Modifier.statusBarsPadding()
-        )
     }
 }
 

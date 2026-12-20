@@ -71,20 +71,14 @@ fun AdvancedSettingsScreen(
         ).show()
     }
 
-    Scaffold(
-        topBar = {
-            VedInstaTopAppBar(
-                title = "Advanced Network",
-                showBackButton = true,
-                onBackClick = onNavigateBack,
-                actions = {
-                    TextButton(onClick = onResetAction) {
-                        Text("Reset Defaults", fontWeight = FontWeight.Bold)
-                    }
-                }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Advanced Network",
+        onBackClick = onNavigateBack,
+        actions = {
+            TextButton(onClick = onResetAction) {
+                Text("Reset Defaults", fontWeight = FontWeight.Bold)
+            }
+        }
     ) { paddingValues ->
         Column(
             modifier = Modifier

@@ -64,6 +64,7 @@ import com.devson.vedinsta.ui.screen.WhatsAppStatusViewScreen
 import com.devson.vedinsta.ui.screen.setting.AboutScreen
 import com.devson.vedinsta.ui.screen.setting.AdvancedSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.AppearanceSettingsScreen
+import com.devson.vedinsta.ui.screen.setting.DownloadMediaSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.EngineSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.PrivacyPolicyScreen
 import com.devson.vedinsta.ui.screen.setting.SecurityLimitsScreen
@@ -187,11 +188,15 @@ fun MainAppScreen(
         topBar = {
             if (currentRoute != Screen.PostView.route &&
                 currentRoute != Screen.Login.route &&
+                currentRoute != Screen.Settings.route &&
+                currentRoute != Screen.About.route &&
+                currentRoute != Screen.SecurityLimits.route &&
                 currentRoute != Screen.Appearance.route &&
                 currentRoute != Screen.DownloaderDetails.route &&
                 currentRoute != Screen.AdvancedSettings.route &&
                 currentRoute != Screen.StorageSettings.route &&
                 currentRoute != Screen.EngineSettings.route &&
+                currentRoute != Screen.DownloadMediaSettings.route &&
                 currentRoute != Screen.WhatsAppStatusView.route) {
 
                 VedInstaTopAppBar(
@@ -486,6 +491,7 @@ fun MainAppScreen(
                 composable(Screen.Settings.route) {
                     SettingsScreen(
                         settingsViewModel = settingsViewModel,
+                        onNavigateBack = { navController.popBackStack() },
                         onNavigateToAbout = { navController.navigate(Screen.About.route) },
                         onNavigateToAppearance = { navController.navigate(Screen.Appearance.route) },
                         onNavigateToPrivacyPolicy = { navController.navigate(Screen.PrivacyPolicy.route) },
@@ -493,6 +499,12 @@ fun MainAppScreen(
                         onNavigateToSecurityLimits = { navController.navigate(Screen.SecurityLimits.route) },
                         onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) },
                         onNavigateToEngineSettings = { navController.navigate(Screen.EngineSettings.route) },
+                        onNavigateToDownloadMediaSettings = { navController.navigate(Screen.DownloadMediaSettings.route) },
+                        onNavigateToSessions = {
+                            scope.launch { pagerState.animateScrollToPage(4) }
+                            navController.popBackStack(Screen.MainPager.route, inclusive = false)
+                        },
+                        onNavigateToWhatsAppSaver = { navController.navigate(Screen.WhatsAppSaver.route) },
                         onThemeChanged = onThemeChanged,
                         contentPadding = screenPadding
                     )
@@ -507,6 +519,13 @@ fun MainAppScreen(
                     EngineSettingsScreen(
                         onNavigateBack = { navController.popBackStack() },
                         settingsViewModel = settingsViewModel
+                    )
+                }
+                composable(Screen.DownloadMediaSettings.route) {
+                    DownloadMediaSettingsScreen(
+                        settingsViewModel = settingsViewModel,
+                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) }
                     )
                 }
                 composable(Screen.AdvancedSettings.route) {

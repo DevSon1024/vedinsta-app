@@ -45,15 +45,9 @@ fun SecurityLimitsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            VedInstaTopAppBar(
-                title = "Security & Limits",
-                showBackButton = true,
-                onBackClick = onNavigateBack
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Security & Limits",
+        onBackClick = onNavigateBack
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -62,35 +56,40 @@ fun SecurityLimitsScreen(
                 .verticalScroll(scrollState)
                 .padding(16.dp)
         ) {
-            SettingsSwitchItem(
-                title = "Bypass Quota Limitation",
-                subtitle = "Bypass download limits (Warning: increases risk of Instagram account flags)",
-                icon = Icons.Default.Warning,
-                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
-                iconColor = MaterialTheme.colorScheme.error,
-                checked = overshadowQuota,
-                onCheckedChange = {
-                    settingsViewModel.overshadowQuota = it
-                    overshadowQuota = it
-                },
-                subtitleColor = MaterialTheme.colorScheme.error
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SettingsSwitchItem(
-                title = "Bypass Rate Limit Pauses",
-                subtitle = "Bypass Instagram slowdown pauses (Warning: high risk of account bans/blocks)",
-                icon = Icons.Default.Warning,
-                iconContainerColor = MaterialTheme.colorScheme.errorContainer,
-                iconColor = MaterialTheme.colorScheme.error,
-                checked = overshadowRateLimit,
-                onCheckedChange = {
-                    settingsViewModel.overshadowRateLimit = it
-                    overshadowRateLimit = it
-                },
-                subtitleColor = MaterialTheme.colorScheme.error
-            )
+            ExpressiveSettingsGroup(title = "Account Safety Overrides") {
+                item { shape ->
+                    ExpressiveSwitchRow(
+                        title = "Bypass Quota Limitation",
+                        subtitle = "Bypass download limits (Warning: increases risk of Instagram account flags)",
+                        icon = Icons.Default.Warning,
+                        iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        iconColor = MaterialTheme.colorScheme.onErrorContainer,
+                        checked = overshadowQuota,
+                        onCheckedChange = {
+                            settingsViewModel.overshadowQuota = it
+                            overshadowQuota = it
+                        },
+                        shape = shape,
+                        subtitleColor = MaterialTheme.colorScheme.error
+                    )
+                }
+                item { shape ->
+                    ExpressiveSwitchRow(
+                        title = "Bypass Rate Limit Pauses",
+                        subtitle = "Bypass Instagram slowdown pauses (Warning: high risk of account bans/blocks)",
+                        icon = Icons.Default.Warning,
+                        iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        iconColor = MaterialTheme.colorScheme.onErrorContainer,
+                        checked = overshadowRateLimit,
+                        onCheckedChange = {
+                            settingsViewModel.overshadowRateLimit = it
+                            overshadowRateLimit = it
+                        },
+                        shape = shape,
+                        subtitleColor = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

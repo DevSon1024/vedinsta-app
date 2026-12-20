@@ -51,27 +51,9 @@ fun AppearanceSettingsScreen(
     val blurRadius    by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
     val isEffectivelyDark = isDark ?: isSystemInDarkTheme()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Display Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Display Settings",
+        onBackClick = onNavigateBack
     ) { paddingValues ->
         Column(
             modifier = Modifier

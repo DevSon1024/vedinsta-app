@@ -137,15 +137,9 @@ fun StorageSettingsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            VedInstaTopAppBar(
-                title = "Storage & Filenames",
-                showBackButton = true,
-                onBackClick = onNavigateBack
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Storage & Filenames",
+        onBackClick = onNavigateBack
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -156,34 +150,45 @@ fun StorageSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             // Section 1 - Save Locations
-            SettingsCategoryHeader("Save Locations")
-
-            SettingsClickableItem(
-                title = "Images Save Location",
-                subtitle = imagePath,
-                icon = Icons.Default.Image,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconColor = MaterialTheme.colorScheme.tertiary,
-                onClick = {
-                    imagePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+            ExpressiveSettingsGroup(title = "Save Locations") {
+                item { shape ->
+                    ExpressiveSettingsRow(
+                        title = "Images Save Location",
+                        subtitle = imagePath,
+                        icon = Icons.Default.Image,
+                        shape = shape,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = {
+                            imagePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                        }
+                    )
                 }
-            )
-
-            SettingsClickableItem(
-                title = "Videos Save Location",
-                subtitle = videoPath,
-                icon = Icons.Default.Movie,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconColor = MaterialTheme.colorScheme.tertiary,
-                onClick = {
-                    videoPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                item { shape ->
+                    ExpressiveSettingsRow(
+                        title = "Videos Save Location",
+                        subtitle = videoPath,
+                        icon = Icons.Default.Movie,
+                        shape = shape,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = {
+                            videoPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                        }
+                    )
                 }
-            )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // Section 2 - Filename Template
-            SettingsCategoryHeader("Filename Template")
+            Text(
+                text = "Filename Template",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
