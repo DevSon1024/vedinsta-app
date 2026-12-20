@@ -151,6 +151,7 @@ android {
 dependencies {
     // --- Core & Extractor Modules ---
     implementation(project(":core:media-contract"))
+    implementation(project(":core:native-engine"))
     implementation(project(":extractor:facebook"))
 
     // --- AndroidX Core ---

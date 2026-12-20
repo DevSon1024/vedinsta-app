@@ -46,3 +46,11 @@
 
 # --- AndroidX Security/Crypto Rules ---
 -dontwarn androidx.security.crypto.**
+
+# --- Native Engine (JNI) Rules ---
+-keep class com.devson.vedinsta.nativeengine.NativeEngine {
+    *;
+}
+-keepclasseswithmembernames,includedescriptorclasses class com.devson.vedinsta.nativeengine.** {
+    native <methods>;
+}
