@@ -87,10 +87,10 @@ android {
         }
         splits {
             abi {
-                isEnable = true
+                isEnable = splitApks
                 reset()
-                include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-                isUniversalApk = true
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = false
             }
         }
     }
@@ -141,7 +141,7 @@ android {
                 "**/kotlin-tooling-metadata.json"
             )
         }
-        jniLibs.useLegacyPackaging = true
+        jniLibs.useLegacyPackaging = false
     }
 
     ndkVersion = "27.0.12077973"
@@ -151,6 +151,7 @@ android {
 dependencies {
     // --- Core & Extractor Modules ---
     implementation(project(":core:media-contract"))
+    implementation(project(":core:native-engine"))
     implementation(project(":extractor:facebook"))
 
     // --- AndroidX Core ---

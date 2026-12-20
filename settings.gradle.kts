@@ -22,4 +22,5 @@ dependencyResolutionManagement {
 rootProject.name = "vedinsta"
 include(":app")
 include(":core:media-contract")
+include(":core:native-engine")
 include(":extractor:facebook")

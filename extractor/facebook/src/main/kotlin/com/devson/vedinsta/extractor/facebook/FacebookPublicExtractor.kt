@@ -3,6 +3,7 @@ package com.devson.vedinsta.extractor.facebook
 import com.devson.vedinsta.core.contract.ExtractionException
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.core.contract.MediaType
+import com.devson.vedinsta.core.contract.ScriptScanner
 import com.devson.vedinsta.core.contract.UnifiedMediaItem
 import com.devson.vedinsta.core.contract.UnifiedPostResult
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +111,8 @@ object FacebookPublicExtractor {
         url: String,
         cookieHeader: String? = null,
         userAgent: String = USER_AGENT,
-        client: OkHttpClient = defaultClient
+        client: OkHttpClient = defaultClient,
+        scriptScanner: ScriptScanner? = null
     ): UnifiedPostResult = withContext(Dispatchers.IO) {
         val requestBuilder = Request.Builder().url(url).get()
         BROWSER_HEADERS.forEach { (key, value) ->
@@ -144,11 +146,12 @@ object FacebookPublicExtractor {
             throw ExtractionException.NetworkError("Unexpected error fetching Facebook URL: ${e.message}", e)
         }
 
-        parseFromHtml(
+        parseFromHtmlWithScanner(
             sourceUrl = url,
             resolvedUrl = resolvedUrl,
             htmlText = htmlText,
-            isAuthenticated = !cookieHeader.isNullOrBlank()
+            isAuthenticated = !cookieHeader.isNullOrBlank(),
+            scriptScanner = scriptScanner
         )
     }
 
@@ -168,6 +171,67 @@ object FacebookPublicExtractor {
             ?: "fb_post"
 
         val scripts = SCRIPT_SJS_REGEX.findAll(htmlText).map { it.groupValues[1] }.toList()
+        return buildPostResult(
+            sourceUrl = sourceUrl,
+            resolvedUrl = resolvedUrl,
+            targetId = targetId,
+            scripts = scripts,
+            isAuthenticated = isAuthenticated,
+            ogImageProvider = { OG_IMAGE_REGEX.find(htmlText)?.let { unescapeHtml(it.groupValues[1]) } },
+            ogDescProvider = { OG_DESC_REGEX.find(htmlText)?.let { unescapeHtml(it.groupValues[1]) } }
+        )
+    }
+
+    internal suspend fun parseFromHtmlWithScanner(
+        sourceUrl: String,
+        resolvedUrl: String,
+        htmlText: String,
+        isAuthenticated: Boolean = false,
+        scriptScanner: ScriptScanner? = null
+    ): UnifiedPostResult {
+        checkPrivacyOrError(htmlText, isAuthenticated)
+
+        val targetId = extractTargetIdFromUrl(resolvedUrl)
+            ?: extractTargetIdFromUrl(sourceUrl)
+            ?: "fb_post"
+
+        val useNative = scriptScanner != null && scriptScanner.isAvailable
+        val scripts = (if (useNative) scriptScanner?.extractDataSjsScripts(htmlText) else null)
+            ?: SCRIPT_SJS_REGEX.findAll(htmlText).map { it.groupValues[1] }.toList()
+
+        return buildPostResult(
+            sourceUrl = sourceUrl,
+            resolvedUrl = resolvedUrl,
+            targetId = targetId,
+            scripts = scripts,
+            isAuthenticated = isAuthenticated,
+            ogImageProvider = {
+                if (useNative) {
+                    scriptScanner?.extractMetaTag(htmlText, "og:image")
+                } else {
+                    OG_IMAGE_REGEX.find(htmlText)?.let { unescapeHtml(it.groupValues[1]) }
+                }
+            },
+            ogDescProvider = {
+                if (useNative) {
+                    scriptScanner?.extractMetaTag(htmlText, "og:description")
+                        ?: scriptScanner?.extractMetaTag(htmlText, "description")
+                } else {
+                    OG_DESC_REGEX.find(htmlText)?.let { unescapeHtml(it.groupValues[1]) }
+                }
+            }
+        )
+    }
+
+    private inline fun buildPostResult(
+        sourceUrl: String,
+        resolvedUrl: String,
+        targetId: String,
+        scripts: List<String>,
+        isAuthenticated: Boolean,
+        ogImageProvider: () -> String?,
+        ogDescProvider: () -> String?
+    ): UnifiedPostResult {
         val stories = mutableListOf<JSONObject>()
         val videos = mutableListOf<JSONObject>()
 
@@ -238,23 +302,19 @@ object FacebookPublicExtractor {
 
         // Fallback to og:image if no structured media was found
         if (mediaItems.isEmpty()) {
-            OG_IMAGE_REGEX.find(htmlText)?.let { match ->
-                val imgUrl = unescapeHtml(match.groupValues[1])
-                if (imgUrl.isNotEmpty() && seenUrls.add(imgUrl)) {
-                    mediaItems.add(
-                        UnifiedMediaItem(
-                            mediaType = MediaType.IMAGE,
-                            url = imgUrl
-                        )
+            val imgUrl = ogImageProvider()?.trim().orEmpty()
+            if (imgUrl.isNotEmpty() && seenUrls.add(imgUrl)) {
+                mediaItems.add(
+                    UnifiedMediaItem(
+                        mediaType = MediaType.IMAGE,
+                        url = imgUrl
                     )
-                }
+                )
             }
         }
 
         if (caption.isEmpty()) {
-            OG_DESC_REGEX.find(htmlText)?.let { match ->
-                caption = unescapeHtml(match.groupValues[1])
-            }
+            caption = ogDescProvider().orEmpty()
         }
 
         return UnifiedPostResult(
