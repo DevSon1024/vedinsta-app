@@ -20,6 +20,7 @@ import com.devson.vedinsta.database.AppDatabase
 import com.devson.vedinsta.database.DownloadedPost
 import com.devson.vedinsta.database.PostMediaManager
 import com.devson.vedinsta.notification.VedInstaNotificationManager
+import com.devson.vedinsta.repository.UnifiedMediaRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,6 +95,12 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
         instance = this
         settingsViewModel = SettingsViewModel(this)
         VedInstaNotificationManager.getInstance(this).cancelAllDownloadProgressNotifications()
+
+        // Pre-warm singleton router and load any installed dynamic .dex plugin off the main thread
+        val router = UnifiedMediaRouter.getInstance(this)
+        applicationScope.launch(Dispatchers.IO) {
+            router.loadDynamicPluginIfAvailable(this@VedInstaApplication)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

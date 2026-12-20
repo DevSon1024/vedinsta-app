@@ -11,10 +11,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.devson.vedinsta.ui.theme.AppThemePalette
 import com.devson.vedinsta.ui.theme.AppThemePaletteHelper
+import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.model.MediaQuality
 import com.devson.vedinsta.model.ThumbnailQuality
+import com.devson.vedinsta.nativeengine.NativeEngine
+import com.devson.vedinsta.plugin.DryRunExtractResult
+import com.devson.vedinsta.plugin.DynamicExtractorLoader
+import com.devson.vedinsta.plugin.EngineRuntimeStatus
 import com.devson.vedinsta.plugin.ExtractorReleaseInfo
 import com.devson.vedinsta.plugin.ExtractorUpdateManager
+import com.devson.vedinsta.plugin.SelfTestCheckResult
+import com.devson.vedinsta.repository.UnifiedMediaRouter
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -482,8 +490,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun getLoggedInUsername(): String? = securePrefs.getUsername()
 
-    // --- Extractor Engine (Dynamic DEX Updater) ---
+    // --- Extractor Engine (Dynamic DEX Updater & Testing Lab) ---
+    private val mediaRouter = UnifiedMediaRouter.getInstance(application)
     private val extractorUpdateManager = ExtractorUpdateManager(application)
+
+    val engineRuntimeStatus: StateFlow<EngineRuntimeStatus> = mediaRouter.runtimeStatus
 
     private val _engineVersionCode = MutableStateFlow(extractorUpdateManager.getInstalledVersionCode())
     val engineVersionCode: StateFlow<Int> = _engineVersionCode.asStateFlow()
@@ -502,6 +513,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private val _engineStatusMessage = MutableStateFlow<String?>(null)
     val engineStatusMessage: StateFlow<String?> = _engineStatusMessage.asStateFlow()
+
+    private val _isRunningSelfTest = MutableStateFlow(false)
+    val isRunningSelfTest: StateFlow<Boolean> = _isRunningSelfTest.asStateFlow()
+
+    private val _selfTestResults = MutableStateFlow<List<SelfTestCheckResult>>(emptyList())
+    val selfTestResults: StateFlow<List<SelfTestCheckResult>> = _selfTestResults.asStateFlow()
+
+    private val _isDryRunTesting = MutableStateFlow(false)
+    val isDryRunTesting: StateFlow<Boolean> = _isDryRunTesting.asStateFlow()
+
+    private val _dryRunResult = MutableStateFlow<DryRunExtractResult?>(null)
+    val dryRunResult: StateFlow<DryRunExtractResult?> = _dryRunResult.asStateFlow()
 
     fun checkForEngineUpdates() {
         if (_isCheckingEngineUpdate.value || _isInstallingEngineUpdate.value) return
@@ -564,6 +587,133 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             _engineVersionName.value = ""
             _availableEngineUpdate.value = null
             _engineStatusMessage.value = "Reverted to Built-in Fallback engine."
+        }
+    }
+
+    fun runEngineSelfTest() {
+        if (_isRunningSelfTest.value) return
+        viewModelScope.launch {
+            _isRunningSelfTest.value = true
+            _selfTestResults.value = emptyList()
+
+            val results = mutableListOf<SelfTestCheckResult>()
+
+            // 1. C++17 Native Engine test (ping, extractMetaTag, sha256File)
+            val nativeCheck = withContext(Dispatchers.IO) {
+                val startNs = System.nanoTime()
+                try {
+                    val ping = NativeEngine.ping()
+                    val meta = NativeEngine.extractMetaTag(
+                        """<html><head><meta property="og:title" content="VedInsta &amp; Test"></head></html>""",
+                        "og:title"
+                    )
+                    val tempFile = File.createTempFile("vedinsta_selftest_", ".txt", getApplication<Application>().cacheDir)
+                    val hash = try {
+                        tempFile.writeText("vedinsta_native_test")
+                        NativeEngine.sha256File(tempFile)
+                    } finally {
+                        tempFile.delete()
+                    }
+                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                    val passed = NativeEngine.isAvailable &&
+                        ping == "vedinsta_native_ready" &&
+                        meta == "VedInsta & Test" &&
+                        hash.length == 64
+                    val detail = if (passed) {
+                        "ping=$ping, meta=\"$meta\", sha256=${hash.take(12)}..."
+                    } else {
+                        "Native unavailable or mismatch (available=${NativeEngine.isAvailable}, ping=$ping)"
+                    }
+                    SelfTestCheckResult("C++17 Native Engine", passed, detail, elapsedMs)
+                } catch (t: Throwable) {
+                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                    SelfTestCheckResult("C++17 Native Engine", false, "${t.javaClass.simpleName}: ${t.message}", elapsedMs)
+                }
+            }
+            results.add(nativeCheck)
+
+            // 2. Dynamic .dex ClassLoader & VedInstaPluginEntry contract check
+            val dexCheck = withContext(Dispatchers.IO) {
+                val startNs = System.nanoTime()
+                val loader = DynamicExtractorLoader(getApplication())
+                val (passed, detail) = loader.verifyInstalledPluginContract()
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                SelfTestCheckResult("Dynamic DEX & Contract", passed, detail, elapsedMs)
+            }
+            results.add(dexCheck)
+
+            // 3. UnifiedMediaRouter routing check (Instagram & Facebook)
+            val routerCheck = withContext(Dispatchers.Default) {
+                val startNs = System.nanoTime()
+                val igPlatform = mediaRouter.detectPlatform("https://www.instagram.com/p/DhKOZQFDc1H/")
+                val igId = mediaRouter.getCanonicalId("https://www.instagram.com/p/DhKOZQFDc1H/")
+                val fbPlatform = mediaRouter.detectPlatform("https://www.facebook.com/watch/?v=1234567890")
+                val fbId = mediaRouter.getCanonicalId("https://www.facebook.com/watch/?v=1234567890")
+                val status = mediaRouter.runtimeStatus.value
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                val passed = igPlatform == MediaPlatform.INSTAGRAM &&
+                    !igId.isNullOrBlank() &&
+                    fbPlatform == MediaPlatform.FACEBOOK &&
+                    !fbId.isNullOrBlank()
+                val engineLabel = if (status.isDynamicActive) "Dynamic v${status.activeLoadedVersionInMemory}" else "Bundled"
+                val detail = "IG=$igPlatform($igId), FB=$fbPlatform($fbId) via $engineLabel"
+                SelfTestCheckResult("UnifiedMediaRouter Routing", passed, detail, elapsedMs)
+            }
+            results.add(routerCheck)
+
+            _selfTestResults.value = results
+            _isRunningSelfTest.value = false
+        }
+    }
+
+    fun testExtractUrl(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty() || _isDryRunTesting.value) return
+        viewModelScope.launch {
+            _isDryRunTesting.value = true
+            _dryRunResult.value = null
+
+            val result = withContext(Dispatchers.IO) {
+                val status = mediaRouter.runtimeStatus.value
+                val engineUsed = if (status.isDynamicActive) {
+                    "Dynamic v${status.activeLoadedVersionInMemory}"
+                } else {
+                    "Bundled Fallback"
+                }
+                val detected = mediaRouter.detectPlatform(trimmed).displayName
+                val startNs = System.nanoTime()
+                try {
+                    val extracted = mediaRouter.extractMedia(trimmed)
+                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                    val typeCounts = extracted.media
+                        .groupingBy { it.mediaType.name }
+                        .eachCount()
+                        .entries
+                        .joinToString(", ") { "${it.value} ${it.key}" }
+                    DryRunExtractResult(
+                        url = trimmed,
+                        detectedPlatform = extracted.platform.displayName,
+                        engineUsed = engineUsed,
+                        extractionTimeMs = elapsedMs,
+                        success = true,
+                        mediaSummary = "${extracted.media.size} item(s) ($typeCounts)",
+                        author = extracted.author.ifBlank { "unknown" }
+                    )
+                } catch (t: Throwable) {
+                    val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                    DryRunExtractResult(
+                        url = trimmed,
+                        detectedPlatform = detected,
+                        engineUsed = engineUsed,
+                        extractionTimeMs = elapsedMs,
+                        success = false,
+                        errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "Unknown error"}"
+                    )
+                }
+            }
+
+            _dryRunResult.value = result
+            _isDryRunTesting.value = false
         }
     }
 

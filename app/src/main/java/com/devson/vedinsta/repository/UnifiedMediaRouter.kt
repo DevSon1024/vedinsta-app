@@ -6,18 +6,29 @@ import com.devson.vedinsta.core.contract.ExtractionException
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.core.contract.PlatformExtractor
 import com.devson.vedinsta.core.contract.UnifiedPostResult
+import com.devson.vedinsta.nativeengine.NativeEngine
 import com.devson.vedinsta.plugin.AppHostBridge
 import com.devson.vedinsta.plugin.DynamicExtractorLoader
+import com.devson.vedinsta.plugin.EngineRuntimeStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * Central platform-agnostic router that parses noisy Share Sheet text, identifies the target
  * social media platform, and delegates extraction to the matching [PlatformExtractor].
- * Supports hot-swapping extractors at runtime with automatic fallback to bundled extractors.
+ *
+ * Operates as a process-wide singleton via [getInstance] / [createDefault] so hot-swapped
+ * `.dex` extractors and cold-start plugin loading apply uniformly across the entire app.
  */
 class UnifiedMediaRouter(
-    extractors: List<PlatformExtractor>
+    extractors: List<PlatformExtractor>,
+    private val appContext: Context? = null
 ) {
 
     @Volatile
@@ -25,40 +36,110 @@ class UnifiedMediaRouter(
 
     private val bundledExtractors: List<PlatformExtractor> = extractors
 
+    @Volatile
+    private var activeLoadedVersion: Int = 0
+
+    @Volatile
+    private var activeClassLoaderName: String = "PathClassLoader (Bundled)"
+
+    private val loadMutex = Mutex()
+    private val initialLoadComplete = CompletableDeferred<Unit>()
+
+    private val _runtimeStatus = MutableStateFlow(
+        EngineRuntimeStatus(
+            nativeEngineActive = NativeEngine.isAvailable
+        )
+    )
+    val runtimeStatus: StateFlow<EngineRuntimeStatus> = _runtimeStatus.asStateFlow()
+
     companion object {
         private const val TAG = "UnifiedMediaRouter"
         private val URL_REGEX = Regex("""(https?://[^\s]+)""", RegexOption.IGNORE_CASE)
         private val TRAILING_PUNCTUATION = charArrayOf('.', ',', '!', '?', ';', ':', ')', ']', '}', '"', '\'')
 
         @Volatile
-        private var globalDynamicExtractors: List<PlatformExtractor>? = null
+        private var instance: UnifiedMediaRouter? = null
+
+        fun getInstance(context: Context): UnifiedMediaRouter {
+            val existing = instance
+            if (existing != null) return existing
+            return synchronized(this) {
+                instance ?: run {
+                    val appCtx = context.applicationContext
+                    val bundled = DynamicExtractorLoader.createBundledExtractors(appCtx)
+                    val loader = DynamicExtractorLoader(appCtx)
+                    val diskVersion = loader.getInstalledVersionOnDisk()
+                    val diskName = loader.getInstalledVersionName()
+                    UnifiedMediaRouter(extractors = bundled, appContext = appCtx).also { router ->
+                        router._runtimeStatus.value = EngineRuntimeStatus(
+                            installedVersionOnDisk = diskVersion,
+                            installedVersionName = diskName,
+                            activeLoadedVersionInMemory = 0,
+                            isDynamicActive = false,
+                            classLoaderName = appCtx.classLoader.javaClass.simpleName,
+                            needsRestart = diskVersion > 0,
+                            lastLoadError = null,
+                            nativeEngineActive = NativeEngine.isAvailable
+                        )
+                        instance = router
+                    }
+                }
+            }
+        }
+
+        fun createDefault(context: Context): UnifiedMediaRouter = getInstance(context)
 
         fun updateGlobalExtractors(newExtractors: List<PlatformExtractor>) {
             if (newExtractors.isNotEmpty()) {
-                globalDynamicExtractors = newExtractors
+                instance?.swapExtractors(newExtractors)
             }
         }
 
         fun resetGlobalExtractors() {
-            globalDynamicExtractors = null
-        }
-
-        fun createDefault(context: Context): UnifiedMediaRouter {
-            val appContext = context.applicationContext
-            val bundled = DynamicExtractorLoader.createBundledExtractors(appContext)
-            val router = UnifiedMediaRouter(extractors = bundled)
-            globalDynamicExtractors?.let { router.swapExtractors(it) }
-            return router
+            val router = instance ?: return
+            router.resetToBundled()
         }
     }
 
     /**
      * Atomically replaces the active extractor list at runtime (e.g., after loading a dynamic `.dex`).
      */
-    fun swapExtractors(newExtractors: List<PlatformExtractor>) {
+    fun swapExtractors(
+        newExtractors: List<PlatformExtractor>,
+        version: Int = activeLoadedVersion,
+        classLoaderName: String = activeClassLoaderName,
+        lastError: String? = null
+    ) {
         if (newExtractors.isNotEmpty()) {
             activeExtractors = newExtractors
+            activeLoadedVersion = version
+            activeClassLoaderName = classLoaderName
+            refreshRuntimeStatus(lastError = lastError)
         }
+    }
+
+    fun resetToBundled(lastError: String? = null) {
+        activeExtractors = bundledExtractors
+        activeLoadedVersion = 0
+        activeClassLoaderName = appContext?.classLoader?.javaClass?.simpleName ?: "PathClassLoader"
+        refreshRuntimeStatus(lastError = lastError)
+    }
+
+    fun refreshRuntimeStatus(lastError: String? = _runtimeStatus.value.lastLoadError) {
+        val ctx = appContext
+        val loader = ctx?.let { DynamicExtractorLoader(it) }
+        val diskVersion = loader?.getInstalledVersionOnDisk() ?: activeLoadedVersion
+        val diskName = loader?.getInstalledVersionName().orEmpty()
+        _runtimeStatus.value = EngineRuntimeStatus(
+            installedVersionOnDisk = diskVersion,
+            installedVersionName = diskName,
+            activeLoadedVersionInMemory = activeLoadedVersion,
+            isDynamicActive = activeLoadedVersion > 0,
+            classLoaderName = activeClassLoaderName,
+            needsRestart = diskVersion > 0 && diskVersion != activeLoadedVersion,
+            lastLoadError = lastError,
+            nativeEngineActive = NativeEngine.isAvailable
+        )
     }
 
     /**
@@ -66,14 +147,36 @@ class UnifiedMediaRouter(
      * blocking the main thread. Returns the loaded plugin version (0 if bundled fallback is used).
      */
     suspend fun loadDynamicPluginIfAvailable(context: Context): Int = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        val loader = DynamicExtractorLoader(appContext)
-        val bridge = AppHostBridge(appContext)
-        val (version, loaded) = loader.loadActiveExtractors(bridge)
-        if (version > 0 && loaded.isNotEmpty()) {
-            swapExtractors(loaded)
+        loadMutex.withLock {
+            try {
+                val appCtx = context.applicationContext
+                val loader = DynamicExtractorLoader(appCtx)
+                val bridge = AppHostBridge(appCtx)
+                val result = loader.loadActiveExtractorsDetailed(bridge)
+                if (result.version > 0 && result.extractors.isNotEmpty()) {
+                    swapExtractors(
+                        newExtractors = result.extractors,
+                        version = result.version,
+                        classLoaderName = result.classLoaderName,
+                        lastError = null
+                    )
+                } else {
+                    resetToBundled(lastError = result.error)
+                }
+                result.version
+            } finally {
+                if (!initialLoadComplete.isCompleted) {
+                    initialLoadComplete.complete(Unit)
+                }
+            }
         }
-        version
+    }
+
+    /**
+     * Returns the currently active extractor descriptors for diagnostics/testing.
+     */
+    fun getActiveExtractorSummary(): List<Pair<MediaPlatform, String>> {
+        return activeExtractors.map { it.platform to it.javaClass.name }
     }
 
     /**
@@ -107,9 +210,16 @@ class UnifiedMediaRouter(
     /**
      * Routes the input text/URL to the matching [PlatformExtractor] or throws
      * [ExtractionException.UnsupportedUrl] if no registered extractor supports it.
-     * Automatically reverts to bundled extractors and retries once on [LinkageError] / [NoSuchMethodError].
+     * Awaits cold-start `.dex` loading if in progress, and automatically reverts to bundled
+     * extractors on [LinkageError] / [NoSuchMethodError].
      */
     suspend fun extractMedia(rawText: String): UnifiedPostResult {
+        if (!initialLoadComplete.isCompleted) {
+            appContext?.let { ctx ->
+                loadDynamicPluginIfAvailable(ctx)
+            } ?: initialLoadComplete.complete(Unit)
+        }
+
         val targetUrl = extractFirstUrl(rawText)
             ?: rawText.trim().takeIf { it.isNotEmpty() }
             ?: throw ExtractionException.UnsupportedUrl(rawText)
@@ -122,7 +232,7 @@ class UnifiedMediaRouter(
             extractor.extract(targetUrl)
         } catch (e: LinkageError) {
             Log.e(TAG, "Dynamic extractor linkage error, reverting to bundled extractors", e)
-            activeExtractors = bundledExtractors
+            resetToBundled(lastError = "LinkageError: ${e.message}")
             val fallbackExtractor = bundledExtractors.firstOrNull { it.canHandle(targetUrl) }
                 ?: throw ExtractionException.UnsupportedUrl(targetUrl)
             fallbackExtractor.extract(targetUrl)

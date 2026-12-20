@@ -17,6 +17,7 @@ local.properties
 .idea
 /*.txt
 *.log
+docs
 update_details.md
 backup
 doc_id_Finding.md

@@ -27,6 +27,7 @@ sealed class Screen(val route: String) {
     
     object SecurityLimits : Screen("security_limits")
     object StorageSettings : Screen("storage_settings")
+    object EngineSettings : Screen("engine_settings")
 }
 
 internal fun getScreenOrderValue(screen: Screen): Int {
@@ -50,5 +51,6 @@ internal fun getScreenOrderValue(screen: Screen): Int {
         is Screen.WhatsAppStatusView -> 14
         is Screen.SecurityLimits -> 15
         is Screen.StorageSettings -> 16
+        is Screen.EngineSettings -> 18
     }
 }

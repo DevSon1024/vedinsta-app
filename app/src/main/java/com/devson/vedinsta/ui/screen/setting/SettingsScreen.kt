@@ -48,6 +48,7 @@ fun SettingsScreen(
     onNavigateToAdvancedSettings: () -> Unit,
     onNavigateToSecurityLimits: () -> Unit,
     onNavigateToStorageSettings: () -> Unit,
+    onNavigateToEngineSettings: () -> Unit,
     onThemeChanged: (Int) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
@@ -56,6 +57,7 @@ fun SettingsScreen(
     val scrollState = rememberScrollState()
 
     val isLoggedIn by settingsViewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val engineStatus by settingsViewModel.engineRuntimeStatus.collectAsStateWithLifecycle()
     val loggedInUsername = remember(isLoggedIn) { settingsViewModel.getLoggedInUsername() }
 
     LaunchedEffect(Unit) {
@@ -223,6 +225,27 @@ fun SettingsScreen(
             title = "Network & Security",
             icon = Icons.Default.Security
         ) {
+            val engineBadge = when {
+                engineStatus.needsRestart -> "Restart Needed"
+                engineStatus.isDynamicActive -> "v${engineStatus.activeLoadedVersionInMemory} Active"
+                else -> "Built-in"
+            }
+            SettingsItemRow(
+                title = "Extractor Engine & Diagnostics",
+                subtitle = "Dynamic .dex updates, C++17 native status & testing lab",
+                badgeText = engineBadge,
+                icon = Icons.Default.Build,
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconColor = MaterialTheme.colorScheme.primary,
+                enabled = true,
+                onClick = onNavigateToEngineSettings
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 56.dp, end = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
             val networkSubtitle = if (isLoggedIn) {
                 "Custom user-agent, app ID, timeouts & jitter"
             } else {

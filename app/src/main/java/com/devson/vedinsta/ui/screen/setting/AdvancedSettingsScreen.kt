@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.devson.vedinsta.nativeengine.NativeEngine
 import com.devson.vedinsta.ui.VedInstaTopAppBar
 import com.devson.vedinsta.viewmodel.SettingsViewModel
 
@@ -43,13 +42,6 @@ fun AdvancedSettingsScreen(
 
     var showHelpSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    val engineVersionCode by settingsViewModel.engineVersionCode.collectAsState()
-    val engineVersionName by settingsViewModel.engineVersionName.collectAsState()
-    val isCheckingEngineUpdate by settingsViewModel.isCheckingEngineUpdate.collectAsState()
-    val isInstallingEngineUpdate by settingsViewModel.isInstallingEngineUpdate.collectAsState()
-    val availableEngineUpdate by settingsViewModel.availableEngineUpdate.collectAsState()
-    val engineStatusMessage by settingsViewModel.engineStatusMessage.collectAsState()
 
     val onResetAction = {
         userAgent = ""
@@ -321,124 +313,6 @@ fun AdvancedSettingsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Section 3: Extractor Engine & Native Diagnostics
-            Text(
-                text = "Extractor Engine",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Current Engine Version",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (engineVersionCode > 0) {
-                                val nameSuffix = if (engineVersionName.isNotBlank()) " ($engineVersionName)" else ""
-                                "Engine v$engineVersionCode$nameSuffix (Dynamic)"
-                            } else {
-                                "Built-in Fallback"
-                            },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (engineVersionCode > 0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Native Engine",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = if (NativeEngine.isAvailable) "Active (C++17)" else "Fallback (Kotlin)",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (NativeEngine.isAvailable) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                            }
-                        )
-                    }
-
-                    if (!engineStatusMessage.isNullOrBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = engineStatusMessage.orEmpty(),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    val isBusy = isCheckingEngineUpdate || isInstallingEngineUpdate
-                    Button(
-                        onClick = { settingsViewModel.checkForEngineUpdates() },
-                        enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isInstallingEngineUpdate) "Installing Update..." else "Checking...",
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Text("Check for Engine Updates", fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    if (engineVersionCode > 0) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { settingsViewModel.resetExtractorEngine() },
-                            enabled = !isBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("Reset to Built-in Engine", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
             OutlinedButton(
                 onClick = onResetAction,
                 modifier = Modifier.fillMaxWidth(),
@@ -447,35 +321,6 @@ fun AdvancedSettingsScreen(
                 Text("Reset to Defaults", fontWeight = FontWeight.Bold)
             }
         }
-    }
-
-    availableEngineUpdate?.let { release ->
-        AlertDialog(
-            onDismissRequest = { settingsViewModel.dismissAvailableEngineUpdate() },
-            title = {
-                Text(
-                    text = "Engine Update v${release.versionCode} (${release.versionName})",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = release.changelog.ifBlank {
-                        "A newer extractor engine update is available."
-                    }
-                )
-            },
-            confirmButton = {
-                Button(onClick = { settingsViewModel.installEngineUpdate(release) }) {
-                    Text("Install Update")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { settingsViewModel.dismissAvailableEngineUpdate() }) {
-                    Text("Later")
-                }
-            }
-        )
     }
 
     if (showHelpSheet) {

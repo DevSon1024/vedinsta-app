@@ -64,6 +64,7 @@ import com.devson.vedinsta.ui.screen.WhatsAppStatusViewScreen
 import com.devson.vedinsta.ui.screen.setting.AboutScreen
 import com.devson.vedinsta.ui.screen.setting.AdvancedSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.AppearanceSettingsScreen
+import com.devson.vedinsta.ui.screen.setting.EngineSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.PrivacyPolicyScreen
 import com.devson.vedinsta.ui.screen.setting.SecurityLimitsScreen
 import com.devson.vedinsta.ui.screen.setting.SettingsScreen
@@ -190,6 +191,7 @@ fun MainAppScreen(
                 currentRoute != Screen.DownloaderDetails.route &&
                 currentRoute != Screen.AdvancedSettings.route &&
                 currentRoute != Screen.StorageSettings.route &&
+                currentRoute != Screen.EngineSettings.route &&
                 currentRoute != Screen.WhatsAppStatusView.route) {
 
                 VedInstaTopAppBar(
@@ -490,6 +492,7 @@ fun MainAppScreen(
                         onNavigateToAdvancedSettings = { navController.navigate(Screen.AdvancedSettings.route) },
                         onNavigateToSecurityLimits = { navController.navigate(Screen.SecurityLimits.route) },
                         onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) },
+                        onNavigateToEngineSettings = { navController.navigate(Screen.EngineSettings.route) },
                         onThemeChanged = onThemeChanged,
                         contentPadding = screenPadding
                     )
@@ -498,6 +501,12 @@ fun MainAppScreen(
                     StorageSettingsScreen(
                         settingsViewModel = settingsViewModel,
                         onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Screen.EngineSettings.route) {
+                    EngineSettingsScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        settingsViewModel = settingsViewModel
                     )
                 }
                 composable(Screen.AdvancedSettings.route) {
