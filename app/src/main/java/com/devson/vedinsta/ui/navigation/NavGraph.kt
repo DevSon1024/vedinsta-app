@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -115,6 +116,7 @@ fun MainAppScreen(
     val isLegalNoticeAccepted by settingsViewModel.isLegalNoticeAccepted.collectAsStateWithLifecycle()
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()
+    val isExpandedScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     val favoritePostIds by mainViewModel.favoritePostIds.collectAsStateWithLifecycle()
     val isFavoriteHelper = { postId: String -> favoritePostIds.contains(postId) }
@@ -248,7 +250,7 @@ fun MainAppScreen(
                                 )
 
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -266,7 +268,7 @@ fun MainAppScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -277,7 +279,7 @@ fun MainAppScreen(
                                 }
                             } else if (currentMainPage == 3 || currentMainPage == 4) {
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -293,7 +295,7 @@ fun MainAppScreen(
             }
         },
         bottomBar = {
-            if (isBottomNavVisible && currentRoute == Screen.MainPager.route) {
+            if (!isExpandedScreen && isBottomNavVisible && currentRoute == Screen.MainPager.route) {
                 CapsuleNavigationBar(
                     currentMainPage = currentMainPage,
                     onPageSelected = { page ->
@@ -377,38 +379,71 @@ fun MainAppScreen(
             PaddingValues(0.dp)
         }
         
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .let { modifier ->
-                    if (isBlurEnabled) {
-                        modifier.haze(hazeState)
-                    } else {
-                        modifier
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isExpandedScreen && isBottomNavVisible && currentRoute == Screen.MainPager.route) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val railItems = listOf(
+                        Triple(0, Icons.Default.Home, "Home"),
+                        Triple(1, Icons.Default.History, "History"),
+                        Triple(2, Icons.Default.Favorite, "Favorites"),
+                        Triple(3, Icons.Default.Download, "WA Status"),
+                        Triple(4, Icons.Default.AccountBox, "Sessions")
+                    )
+                    railItems.forEach { (pageIndex, icon, label) ->
+                        val selected = currentMainPage == pageIndex
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "railIconScale"
+                        )
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = {
+                                scope.launch { pagerState.animateScrollToPage(pageIndex) }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.scale(iconScale)
+                                )
+                            },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
                     }
                 }
-                .padding(
-                    top = if (applyPadding && !isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
-                    bottom = 0.dp
-                )
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = Screen.MainPager.route,
-                modifier = Modifier.fillMaxSize(),
-                enterTransition = {
-                    slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300))
-                },
-                exitTransition = {
-                    slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
-                },
-                popEnterTransition = {
-                    slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300))
-                },
-                popExitTransition = {
-                    slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
-                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .let { modifier ->
+                        if (isBlurEnabled) {
+                            modifier.haze(hazeState)
+                        } else {
+                            modifier
+                        }
+                    }
+                    .padding(
+                        top = if (applyPadding && !isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
+                        bottom = 0.dp
+                    )
             ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = Screen.MainPager.route,
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { NavTransitions.sharedAxisXEnter },
+                    exitTransition = { NavTransitions.sharedAxisXExit },
+                    popEnterTransition = { NavTransitions.sharedAxisXPopEnter },
+                    popExitTransition = { NavTransitions.sharedAxisXPopExit }
+                ) {
                 composable(Screen.MainPager.route) {
                     MainPagerScreen(
                         pagerState = pagerState,
@@ -435,24 +470,30 @@ fun MainAppScreen(
                             extractionViewModel.extractMedia(url, authViewModel)
                         },
                         onPostClick = { post ->
-                            navController.navigate(Screen.PostView.createRoute(post.postId))
+                            navController.navigateSafely(Screen.PostView.createRoute(post.postId))
                         },
                         onNavigateToWhatsAppStatus = { index ->
-                            navController.navigate(Screen.WhatsAppStatusView.createRoute(index))
+                            navController.navigateSafely(Screen.WhatsAppStatusView.createRoute(index))
                         },
                         onNavigateToLogin = {
-                            navController.navigate(Screen.Login.route)
+                            navController.navigateSafely(Screen.Login.route)
                         },
                         onNavigateToFacebookLogin = {
-                            navController.navigate(Screen.FacebookLogin.route)
+                            navController.navigateSafely(Screen.FacebookLogin.route)
                         },
                         onNavigateToSecurityLimits = {
-                            navController.navigate(Screen.SecurityLimits.route)
+                            navController.navigateSafely(Screen.SecurityLimits.route)
                         },
                         contentPadding = screenPadding
                     )
                 }
-                composable(Screen.DownloaderDetails.route) {
+                composable(
+                    route = Screen.DownloaderDetails.route,
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
+                ) {
                     MediaSelectionCarouselScreen(
                         authViewModel = authViewModel,
                         extractionViewModel = extractionViewModel,
@@ -470,7 +511,13 @@ fun MainAppScreen(
                         }
                     )
                 }
-                composable(Screen.Login.route) {
+                composable(
+                    route = Screen.Login.route,
+                    enterTransition = { NavTransitions.fadeThroughEnter },
+                    exitTransition = { NavTransitions.fadeThroughExit },
+                    popEnterTransition = { NavTransitions.fadeThroughPopEnter },
+                    popExitTransition = { NavTransitions.fadeThroughPopExit }
+                ) {
                     InstagramLoginScreen(
                         authViewModel = authViewModel,
                         onBackClick = { navController.popBackStack() }
@@ -482,7 +529,13 @@ fun MainAppScreen(
                         }
                     }
                 }
-                composable(Screen.FacebookLogin.route) {
+                composable(
+                    route = Screen.FacebookLogin.route,
+                    enterTransition = { NavTransitions.fadeThroughEnter },
+                    exitTransition = { NavTransitions.fadeThroughExit },
+                    popEnterTransition = { NavTransitions.fadeThroughPopEnter },
+                    popExitTransition = { NavTransitions.fadeThroughPopExit }
+                ) {
                     FacebookLoginScreen(
                         onBackClick = { navController.popBackStack() },
                         onLoginSuccess = { navController.popBackStack() }
@@ -591,10 +644,10 @@ fun MainAppScreen(
                 composable(
                     route = Screen.PostView.route,
                     arguments = listOf(navArgument("postId") { type = NavType.StringType }),
-                    enterTransition = { fadeIn(tween(250)) },
-                    exitTransition = { fadeOut(tween(250)) },
-                    popEnterTransition = { fadeIn(tween(250)) },
-                    popExitTransition = { fadeOut(tween(250)) }
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
                 ) { backStackEntry ->
                     val postId = backStackEntry.arguments?.getString("postId").orEmpty()
                     var post by remember { mutableStateOf<DownloadedPost?>(null) }
@@ -620,10 +673,10 @@ fun MainAppScreen(
                 composable(
                     route = Screen.WhatsAppStatusView.route,
                     arguments = listOf(navArgument("initialIndex") { type = NavType.IntType }),
-                    enterTransition = { fadeIn(tween(250)) },
-                    exitTransition = { fadeOut(tween(250)) },
-                    popEnterTransition = { fadeIn(tween(250)) },
-                    popExitTransition = { fadeOut(tween(250)) }
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
                 ) { backStackEntry ->
                     val initialIndex = backStackEntry.arguments?.getInt("initialIndex") ?: 0
                     WhatsAppStatusViewScreen(
@@ -917,6 +970,7 @@ fun MainAppScreen(
                         }
                     }
                 )
+            }
             }
         }
     }
