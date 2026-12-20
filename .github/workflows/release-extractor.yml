@@ -96,7 +96,7 @@ jobs:
               "versionCode": int(os.environ["VERSION_CODE"]),
               "versionName": os.environ["VERSION_NAME"],
               "minContractVersion": 1,
-              "dexUrl": f"https://github.com/devson1024/vedinsta-app/releases/download/{tag_name}/extractors.dex",
+              "dexUrl": f"https://github.com/DevSon1024/vedinsta-library/releases/download/{tag_name}/extractors.dex",
               "sha256": os.environ["DEX_SHA256"],
               "changelog": os.environ.get("CHANGELOG") or "Updated Instagram & Facebook extractors"
           }
@@ -107,30 +107,15 @@ jobs:
 
           cat version.json
 
-      - name: Publish Versioned Archive Release
+      - name: Publish Extractor Engine Release
         uses: softprops/action-gh-release@v2
         with:
+          repository: DevSon1024/vedinsta-library
+          token: ${{ secrets.LIBRARY_RELEASE_TOKEN }}
           tag_name: ${{ env.TAG_NAME }}
           name: "Extractor Engine v${{ env.VERSION_CODE }} (${{ env.VERSION_NAME }})"
-          make_latest: false
-          files: |
-            vedinsta-library/build/outputs/dex/extractors.dex
-            version.json
-
-      - name: Update floating engine-latest tag
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f engine-latest
-          git push -f origin engine-latest
-
-      - name: Update engine-latest Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: engine-latest
-          name: "Extractor Engine Latest (v${{ env.VERSION_CODE }})"
-          prerelease: true
-          make_latest: false
+          draft: false
+          make_latest: true
           files: |
             vedinsta-library/build/outputs/dex/extractors.dex
             version.json

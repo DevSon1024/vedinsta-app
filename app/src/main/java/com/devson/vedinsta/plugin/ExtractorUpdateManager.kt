@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -36,7 +37,9 @@ class ExtractorUpdateManager(
     companion object {
         private const val TAG = "ExtractorUpdateMgr"
         const val DEFAULT_VERSION_URL =
-            "https://github.com/devson1024/vedinsta-app/releases/download/engine-latest/version.json"
+            "https://github.com/DevSon1024/vedinsta-library/releases/latest/download/version.json"
+        private const val RELEASES_API_URL =
+            "https://api.github.com/repos/DevSon1024/vedinsta-library/releases?per_page=10"
 
         private const val PREFS_NAME = "VedInstaExtractorPluginPrefs"
         private const val KEY_VERSION_CODE = "active_plugin_version_code"
@@ -76,8 +79,9 @@ class ExtractorUpdateManager(
 
     suspend fun checkForUpdates(): CheckResult = withContext(Dispatchers.IO) {
         try {
+            val resolvedUrl = resolveManifestUrl() ?: versionUrl
             val request = Request.Builder()
-                .url(versionUrl)
+                .url(resolvedUrl)
                 .get()
                 .header("Accept", "application/json")
                 .build()
@@ -133,6 +137,47 @@ class ExtractorUpdateManager(
             Log.e(TAG, "Unexpected error checking extractor updates", e)
             CheckResult.Error("Failed to check updates: ${e.message ?: "Unknown error"}")
         }
+    }
+
+    /**
+     * Checks [versionUrl] first; if it returns 404 (e.g. `engine-latest` is not published),
+     * falls back to the GitHub Releases API to find the newest `engine-v*` release's `version.json`.
+     */
+    private fun resolveManifestUrl(): String? {
+        val probeReq = Request.Builder()
+            .url(versionUrl)
+            .head()
+            .build()
+        val headOk = runCatching {
+            httpClient.newCall(probeReq).execute().use { it.isSuccessful }
+        }.getOrDefault(false)
+        if (headOk) return versionUrl
+
+        val apiReq = Request.Builder()
+            .url(RELEASES_API_URL)
+            .get()
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        return runCatching {
+            httpClient.newCall(apiReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val arr = JSONArray(resp.body?.string().orEmpty())
+                for (i in 0 until arr.length()) {
+                    val rel = arr.optJSONObject(i) ?: continue
+                    if (rel.optBoolean("draft", false)) continue
+                    val tag = rel.optString("tag_name", "")
+                    if (!tag.startsWith("engine-v")) continue
+                    val assets = rel.optJSONArray("assets") ?: continue
+                    for (j in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(j) ?: continue
+                        if (asset.optString("name") == "version.json") {
+                            return@use asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                        }
+                    }
+                }
+                null
+            }
+        }.getOrNull()
     }
 
     suspend fun downloadAndInstall(
