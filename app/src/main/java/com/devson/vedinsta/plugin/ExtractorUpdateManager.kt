@@ -36,7 +36,7 @@ class ExtractorUpdateManager(
     companion object {
         private const val TAG = "ExtractorUpdateMgr"
         const val DEFAULT_VERSION_URL =
-            "https://raw.githubusercontent.com/devson1024/vedinsta-library/main/version.json"
+            "https://github.com/devson1024/vedinsta-app/releases/download/engine-latest/version.json"
 
         private const val PREFS_NAME = "VedInstaExtractorPluginPrefs"
         private const val KEY_VERSION_CODE = "active_plugin_version_code"

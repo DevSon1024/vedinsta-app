@@ -1,0 +1,132 @@
+name: Release Extractor Engine
+
+permissions:
+  contents: write
+
+on:
+  push:
+    tags:
+      - 'engine-v*'
+  workflow_dispatch:
+    inputs:
+      versionCode:
+        description: 'Numeric engine version code (e.g., 2)'
+        required: true
+        type: string
+      versionName:
+        description: 'Version name (e.g., 1.0.2)'
+        required: true
+        type: string
+      changelog:
+        description: 'Changelog summary'
+        required: false
+        default: 'Updated Instagram & Facebook extractors'
+        type: string
+
+jobs:
+  release-extractor:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure Android SDK build-tools with d8
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "build-tools;35.0.0" "platforms;android-36"
+
+      - name: Build extractors.dex
+        run: |
+          chmod +x gradlew
+          ./gradlew :vedinsta-library:buildExtractorDex
+
+      - name: Resolve version metadata and generate version.json
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.versionCode }}
+          INPUT_VERSION_NAME: ${{ inputs.versionName }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          DEX_PATH="vedinsta-library/build/outputs/dex/extractors.dex"
+          if [ ! -f "$DEX_PATH" ]; then
+            echo "Error: $DEX_PATH not found"
+            exit 1
+          fi
+
+          SHA256=$(sha256sum "$DEX_PATH" | awk '{print $1}')
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION_CODE="$INPUT_VERSION_CODE"
+            VERSION_NAME="$INPUT_VERSION_NAME"
+            CHANGELOG="$INPUT_CHANGELOG"
+          else
+            VERSION_CODE="${GITHUB_REF_NAME#engine-v}"
+            VERSION_NAME="1.0.${VERSION_CODE}"
+            CHANGELOG="Updated Instagram & Facebook extractors"
+          fi
+
+          TAG_NAME="engine-v${VERSION_CODE}"
+
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "DEX_SHA256=${SHA256}" >> "$GITHUB_ENV"
+
+          python3 - <<'PY'
+          import json, os
+
+          tag_name = os.environ["TAG_NAME"]
+          payload = {
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "minContractVersion": 1,
+              "dexUrl": f"https://github.com/devson1024/vedinsta-app/releases/download/{tag_name}/extractors.dex",
+              "sha256": os.environ["DEX_SHA256"],
+              "changelog": os.environ.get("INPUT_CHANGELOG") or "Updated Instagram & Facebook extractors"
+          }
+          with open("version.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2)
+              f.write("\n")
+          PY
+
+          cat version.json
+
+      - name: Publish Versioned Archive Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: "Extractor Engine v${{ env.VERSION_CODE }} (${{ env.VERSION_NAME }})"
+          make_latest: false
+          files: |
+            vedinsta-library/build/outputs/dex/extractors.dex
+            version.json
+
+      - name: Update floating engine-latest tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -f engine-latest
+          git push -f origin engine-latest
+
+      - name: Update engine-latest Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: engine-latest
+          name: "Extractor Engine Latest (v${{ env.VERSION_CODE }})"
+          prerelease: true
+          make_latest: false
+          files: |
+            vedinsta-library/build/outputs/dex/extractors.dex
+            version.json
