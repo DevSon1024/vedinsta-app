@@ -39,15 +39,14 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Verify Android SDK & Build Tools
+      - name: Set up Android SDK build-tools and platform
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME/build-tools"
-
-      - name: Ensure Android SDK build-tools with d8
-        run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "build-tools;35.0.0" "platforms;android-36"
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MANAGER" ]; then
+            SDK_MANAGER="sdkmanager"
+          fi
+          yes | "$SDK_MANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDK_MANAGER" "build-tools;35.0.0" "platforms;android-36"
 
       - name: Build extractors.dex
         run: |
