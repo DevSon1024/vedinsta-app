@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import com.devson.vedinsta.ui.theme.appSurfaces
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -18,7 +19,12 @@ fun VedInstaTopAppBar(
     onBackClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.background
+    containerColor: Color = MaterialTheme.appSurfaces.pageBackground,
+    scrolledContainerColor: Color = if (containerColor == Color.Transparent) {
+        Color.Transparent
+    } else {
+        MaterialTheme.appSurfaces.scrolledTopBar
+    }
 ) {
     TopAppBar(
         title = {
@@ -28,7 +34,7 @@ fun VedInstaTopAppBar(
                 Text(
                     text = title,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         },
@@ -46,7 +52,7 @@ fun VedInstaTopAppBar(
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = containerColor,
-            scrolledContainerColor = containerColor
+            scrolledContainerColor = scrolledContainerColor
         ),
         modifier = modifier
     )

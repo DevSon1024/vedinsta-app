@@ -8,7 +8,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -78,12 +80,16 @@ fun NosvedPlayerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography  = Typography,
-        shapes      = NosvedShapes,
-        content     = content
-    )
+    val appSurfaceTokens = remember(colorScheme) { resolveAppSurfaceTokens(colorScheme) }
+
+    CompositionLocalProvider(LocalAppSurfaceTokens provides appSurfaceTokens) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography  = Typography,
+            shapes      = NosvedShapes,
+            content     = content
+        )
+    }
 }
 
 @Composable

@@ -71,6 +71,7 @@ import com.devson.vedinsta.ui.screen.setting.PrivacyPolicyScreen
 import com.devson.vedinsta.ui.screen.setting.SecurityLimitsScreen
 import com.devson.vedinsta.ui.screen.setting.SettingsScreen
 import com.devson.vedinsta.ui.screen.setting.StorageSettingsScreen
+import com.devson.vedinsta.ui.theme.appSurfaces
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -227,7 +228,7 @@ fun MainAppScreen(
                     containerColor = if (isBlurEnabled) {
                         Color.Transparent
                     } else {
-                        MaterialTheme.colorScheme.background
+                        MaterialTheme.appSurfaces.pageBackground
                     },
                     modifier = if (isBlurEnabled) {
                         Modifier.hazeChild(
@@ -365,7 +366,7 @@ fun MainAppScreen(
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.appSurfaces.pageBackground
     ) { paddingValues ->
         val applyPadding = currentRoute != Screen.PostView.route &&
             currentRoute != Screen.Login.route &&
@@ -384,7 +385,7 @@ fun MainAppScreen(
         Row(modifier = Modifier.fillMaxSize()) {
             if (isExpandedScreen && isBottomNavVisible && currentRoute == Screen.MainPager.route) {
                 NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = MaterialTheme.appSurfaces.navChromeContainer
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
                     val railItems = listOf(
@@ -1044,11 +1045,11 @@ fun CapsuleNavigationBar(
         Surface(
             shape = RoundedCornerShape(32.dp),
             color = if (isBlurEnabled) {
-                MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
+                MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = blurOpacity)
             } else if (isNavBarTransparent) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.70f)
+                MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = 0.85f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.appSurfaces.navChromeContainer
             },
             tonalElevation = 0.dp,
             shadowElevation = if (isNavBarTransparent || isBlurEnabled) 0.dp else 6.dp,

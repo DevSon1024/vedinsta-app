@@ -19,53 +19,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.devson.vedinsta.ui.theme.AppSurfaceTokens
+import com.devson.vedinsta.ui.theme.appSurfaces
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Centralized Google Apps / Play Store style Material 3 Expressive surface hierarchy tokens.
- */
-@Immutable
-data class SettingsSurfaceTokens(
-    val pageBackground: Color,
-    val cardContainer: Color,
-    val nestedContainer: Color,
-    val scrolledTopBar: Color
-)
+typealias SettingsSurfaceTokens = AppSurfaceTokens
 
 @Composable
-fun rememberSettingsSurfaceTokens(): SettingsSurfaceTokens {
-    val colorScheme = MaterialTheme.colorScheme
-    return remember(colorScheme) {
-        val isLight = colorScheme.surface.luminance() > 0.5f
-        val isAmoled = !isLight && colorScheme.background == Color.Black
-        when {
-            isLight -> SettingsSurfaceTokens(
-                pageBackground = colorScheme.surfaceContainer,
-                cardContainer = colorScheme.surfaceContainerLowest,
-                nestedContainer = colorScheme.surfaceContainer,
-                scrolledTopBar = colorScheme.surfaceContainerHigh
-            )
-            isAmoled -> SettingsSurfaceTokens(
-                pageBackground = Color.Black,
-                cardContainer = colorScheme.surfaceContainerLow,
-                nestedContainer = colorScheme.surfaceContainer,
-                scrolledTopBar = Color.Black
-            )
-            else -> SettingsSurfaceTokens(
-                pageBackground = colorScheme.surface,
-                cardContainer = colorScheme.surfaceContainerHigh,
-                nestedContainer = colorScheme.surfaceContainerHighest,
-                scrolledTopBar = colorScheme.surfaceContainer
-            )
-        }
-    }
-}
+fun rememberSettingsSurfaceTokens(): AppSurfaceTokens = MaterialTheme.appSurfaces
 
 /**
  * Computes the Material 3 Expressive segmented corner shape for an item at [index] in a group of [count].

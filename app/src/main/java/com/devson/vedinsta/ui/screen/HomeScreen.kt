@@ -42,8 +42,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
+import coil.size.Precision
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.database.DownloadedPost
+import com.devson.vedinsta.ui.theme.appSurfaces
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.getValue
@@ -95,7 +97,7 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
             .verticalScroll(scrollState)
     ) {
         Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding() + 16.dp))
@@ -107,7 +109,7 @@ fun HomeScreen(
                 .padding(horizontal = 16.dp),
             shape = RoundedCornerShape(28.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                containerColor = MaterialTheme.appSurfaces.cardContainer
             )
         ) {
             Column(
@@ -135,7 +137,13 @@ fun HomeScreen(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.appSurfaces.nestedContainer,
+                        focusedContainerColor = MaterialTheme.appSurfaces.nestedContainer,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(
                         onGo = {
@@ -185,6 +193,12 @@ fun HomeScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.appSurfaces.nestedContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            leadingIconContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null,
                         shape = RoundedCornerShape(16.dp)
                     )
 
@@ -223,7 +237,7 @@ fun HomeScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .height(52.dp),
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -282,7 +296,7 @@ fun HomeScreen(
                     .clickable { onNavigateToFavorites() },
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -334,7 +348,7 @@ fun HomeScreen(
                     .clickable { onNavigateToWhatsAppSaver() },
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -386,7 +400,7 @@ fun HomeScreen(
                     .clickable { onNavigateToSessions() },
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -439,9 +453,9 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .clickable { onNavigateToSecurityLimits() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -542,9 +556,9 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -616,7 +630,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .height(205.dp)
                             .maskClip(MaterialTheme.shapes.extraLarge)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(MaterialTheme.appSurfaces.cardContainer)
                             .clickable { onNavigateToHistory() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -661,8 +675,10 @@ fun HomeScreen(
                     val post = recentPosts[index]
                     val imageRequest = remember(post.thumbnailPath) {
                         ImageRequest.Builder(context)
-                            .data(if (post.thumbnailPath.isNotEmpty()) File(post.thumbnailPath) else null)
+                            .data(post.thumbnailPath.takeIf { it.isNotEmpty() })
                             .size(300, 300)
+                            .precision(Precision.INEXACT)
+                            .allowHardware(true)
                             .crossfade(true)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -806,7 +822,7 @@ private fun HomeQuotaProgressRow(
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp)),
             color = progressColor,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
+            trackColor = MaterialTheme.appSurfaces.nestedContainer
         )
     }
 }
