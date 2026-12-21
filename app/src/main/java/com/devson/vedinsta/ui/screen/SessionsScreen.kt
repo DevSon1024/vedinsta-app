@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.InstagramAuthState
 import com.devson.vedinsta.viewmodel.InstagramAuthViewModel
 import com.devson.vedinsta.viewmodel.SettingsViewModel
@@ -47,33 +48,18 @@ fun SessionsScreen(
     var showEditUsernameDialog by remember { mutableStateOf(false) }
 
     val isDark = MaterialTheme.colorScheme.background.let { it.red + it.green + it.blue } < 1.5f
-
-    val cardColor = when (authState) {
-        is InstagramAuthState.LoggedIn -> {
-            if (isDark) Color(0xFF1E3A1E) else Color(0xFFE8F5E9)
-        }
-        is InstagramAuthState.SessionExpired -> {
-            if (isDark) Color(0xFF3D1D1D) else Color(0xFFFFEBEE)
-        }
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
-
-    val borderColor = when (authState) {
-        is InstagramAuthState.LoggedIn -> Color(0xFF4CAF50)
-        is InstagramAuthState.SessionExpired -> Color(0xFFF44336)
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
+    val isSessionActiveState by settingsViewModel.isSessionActive.collectAsStateWithLifecycle()
 
     val textColor = when (authState) {
         is InstagramAuthState.LoggedIn -> if (isDark) Color(0xFF81C784) else Color(0xFF2E7D32)
-        is InstagramAuthState.SessionExpired -> if (isDark) Color(0xFFE57373) else Color(0xFFC62828)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        is InstagramAuthState.SessionExpired -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.TopCenter
     ) {
@@ -86,11 +72,9 @@ fun SessionsScreen(
         ) {
             Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding() + 16.dp))
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, borderColor, RoundedCornerShape(16.dp)),
-                colors = CardDefaults.cardColors(containerColor = cardColor),
-                shape = RoundedCornerShape(16.dp)
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer),
+                shape = RoundedCornerShape(28.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -104,42 +88,57 @@ fun SessionsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = textColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .background(MaterialTheme.appSurfaces.nestedContainer, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountCircle,
+                                    contentDescription = null,
+                                    tint = textColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "INSTAGRAM SESSION",
-                                color = textColor.copy(alpha = 0.8f),
-                                fontSize = 12.sp,
+                                text = "Instagram Session",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
-                        val statusText = when (authState) {
-                            is InstagramAuthState.LoggedIn -> "ACTIVE"
-                            is InstagramAuthState.SessionExpired -> "EXPIRED"
-                            is InstagramAuthState.Checking -> "CHECKING"
-                            else -> "DISCONNECTED"
+                        val statusText = when {
+                            authState is InstagramAuthState.LoggedIn && !isSessionActiveState -> "Paused"
+                            authState is InstagramAuthState.LoggedIn -> "Active"
+                            authState is InstagramAuthState.SessionExpired -> "Expired"
+                            authState is InstagramAuthState.Checking -> "Checking"
+                            else -> "Public Mode"
                         }
-                        val pillBg = when (authState) {
-                            is InstagramAuthState.LoggedIn -> Color(0xFF2E7D32)
-                            is InstagramAuthState.SessionExpired -> Color(0xFFC62828)
-                            else -> MaterialTheme.colorScheme.outline
+                        val pillBg = when {
+                            authState is InstagramAuthState.LoggedIn && !isSessionActiveState -> MaterialTheme.colorScheme.tertiaryContainer
+                            authState is InstagramAuthState.LoggedIn -> Color(0xFF2E7D32)
+                            authState is InstagramAuthState.SessionExpired -> MaterialTheme.colorScheme.errorContainer
+                            else -> MaterialTheme.appSurfaces.nestedContainer
+                        }
+                        val pillFg = when {
+                            authState is InstagramAuthState.LoggedIn && !isSessionActiveState -> MaterialTheme.colorScheme.onTertiaryContainer
+                            authState is InstagramAuthState.LoggedIn -> Color.White
+                            authState is InstagramAuthState.SessionExpired -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         Box(
                             modifier = Modifier
                                 .background(pillBg, RoundedCornerShape(100.dp))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 text = statusText,
-                                color = Color.White,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                color = pillFg,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -183,7 +182,7 @@ fun SessionsScreen(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(16.dp))
-                            val isSessionActiveState by settingsViewModel.isSessionActive.collectAsStateWithLifecycle()
+                            val isSessionActiveRow by settingsViewModel.isSessionActive.collectAsStateWithLifecycle()
 
                             Row(
                                 modifier = Modifier
@@ -199,14 +198,14 @@ fun SessionsScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Switch(
-                                    checked = isSessionActiveState,
+                                    checked = isSessionActiveRow,
                                     onCheckedChange = { isActive ->
                                         settingsViewModel.toggleSessionActive(isActive)
                                     }
                                 )
                             }
                             
-                            if (!isSessionActiveState) {
+                            if (!isSessionActiveRow) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "Session paused. App will download anonymously and rate limits are disabled.",
@@ -264,11 +263,11 @@ fun SessionsScreen(
                             Button(
                                 onClick = { showLogoutDialog = true },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
                                 ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 Text("Log Out Session", fontWeight = FontWeight.Bold)
                             }
@@ -277,11 +276,11 @@ fun SessionsScreen(
                             Button(
                                 onClick = onNavigateToLogin,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 Text("Re-login to Account", fontWeight = FontWeight.Bold)
                             }
@@ -293,11 +292,11 @@ fun SessionsScreen(
                             Button(
                                 onClick = onNavigateToLogin,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
                                 Text("Sign In with Instagram", fontWeight = FontWeight.Bold)
                             }
@@ -446,9 +445,8 @@ fun InfoSectionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer),
+        shape = RoundedCornerShape(24.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp)
@@ -679,24 +677,16 @@ private fun FacebookSessionCard(
     }
 
     val fbBlue = Color(0xFF1877F2)
-    val cardColor = if (hasValidSession) {
-        if (isDark) Color(0xFF17273C) else Color(0xFFE7F0FD)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-    }
-    val borderColor = if (hasValidSession) fbBlue else MaterialTheme.colorScheme.outlineVariant
     val textColor = if (hasValidSession) {
         if (isDark) Color(0xFF90CAF9) else Color(0xFF1565C0)
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface
     }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, borderColor, RoundedCornerShape(16.dp)),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        shape = RoundedCornerShape(16.dp)
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer),
+        shape = RoundedCornerShape(24.dp)
     ) {
         Column(
             modifier = Modifier
@@ -710,41 +700,53 @@ private fun FacebookSessionCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.AccountCircle,
-                        contentDescription = null,
-                        tint = textColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(MaterialTheme.appSurfaces.nestedContainer, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountCircle,
+                            contentDescription = null,
+                            tint = textColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "FACEBOOK SESSION",
-                        color = textColor.copy(alpha = 0.8f),
-                        fontSize = 12.sp,
+                        text = "Facebook Session",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
                 val statusText = when {
-                    hasValidSession && isSessionActive -> "ACTIVE"
-                    hasValidSession -> "PAUSED"
-                    else -> "DISCONNECTED"
+                    hasValidSession && isSessionActive -> "Active"
+                    hasValidSession -> "Paused"
+                    else -> "Public Mode"
                 }
                 val pillBg = when {
                     hasValidSession && isSessionActive -> fbBlue
-                    hasValidSession -> MaterialTheme.colorScheme.secondary
-                    else -> MaterialTheme.colorScheme.outline
+                    hasValidSession -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.appSurfaces.nestedContainer
+                }
+                val pillFg = when {
+                    hasValidSession && isSessionActive -> Color.White
+                    hasValidSession -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Box(
                     modifier = Modifier
                         .background(pillBg, RoundedCornerShape(100.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = statusText,
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        color = pillFg,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -802,11 +804,11 @@ private fun FacebookSessionCard(
                 Button(
                     onClick = { showFbLogoutDialog = true },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                     ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text("Log Out", fontWeight = FontWeight.Bold)
                 }
@@ -829,11 +831,11 @@ private fun FacebookSessionCard(
                 Button(
                     onClick = onSignInClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = fbBlue,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.appSurfaces.nestedContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) {
                     Text("Sign in to Facebook", fontWeight = FontWeight.Bold)
                 }

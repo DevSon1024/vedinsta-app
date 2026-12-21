@@ -137,15 +137,9 @@ fun StorageSettingsScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            VedInstaTopAppBar(
-                title = "Storage & Filenames",
-                showBackButton = true,
-                onBackClick = onNavigateBack
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Storage & Filenames",
+        onBackClick = onNavigateBack
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -156,34 +150,45 @@ fun StorageSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             // Section 1 - Save Locations
-            SettingsCategoryHeader("Save Locations")
-
-            SettingsClickableItem(
-                title = "Images Save Location",
-                subtitle = imagePath,
-                icon = Icons.Default.Image,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconColor = MaterialTheme.colorScheme.tertiary,
-                onClick = {
-                    imagePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+            ExpressiveSettingsGroup(title = "Save Locations") {
+                item { shape ->
+                    ExpressiveSettingsRow(
+                        title = "Images Save Location",
+                        subtitle = imagePath,
+                        icon = Icons.Default.Image,
+                        shape = shape,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = {
+                            imagePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                        }
+                    )
                 }
-            )
-
-            SettingsClickableItem(
-                title = "Videos Save Location",
-                subtitle = videoPath,
-                icon = Icons.Default.Movie,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconColor = MaterialTheme.colorScheme.tertiary,
-                onClick = {
-                    videoPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                item { shape ->
+                    ExpressiveSettingsRow(
+                        title = "Videos Save Location",
+                        subtitle = videoPath,
+                        icon = Icons.Default.Movie,
+                        shape = shape,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        onClick = {
+                            videoPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+                        }
+                    )
                 }
-            )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // Section 2 - Filename Template
-            SettingsCategoryHeader("Filename Template")
+            Text(
+                text = "Filename Template",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -290,29 +295,28 @@ private fun TemplateRadioCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    }
+    val tokens = rememberSettingsSurfaceTokens()
     val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        tokens.cardContainer
     }
 
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(12.dp)
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .then(
+                if (isSelected) {
+                    Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+                } else {
+                    Modifier
+                }
             )
             .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor)
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor
     ) {
         Row(
             modifier = Modifier
@@ -351,16 +355,10 @@ private fun TemplateRadioCard(
 
 @Composable
 private fun LivePreviewCard(previewText: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
-        ),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
-        )
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer,
+        shape = RoundedCornerShape(20.dp)
     ) {
         Row(
             modifier = Modifier

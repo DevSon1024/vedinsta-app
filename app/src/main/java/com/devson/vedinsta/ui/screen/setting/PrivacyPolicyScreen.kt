@@ -37,18 +37,18 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
         animateTrigger = true
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    ExpressiveSettingsScaffold(
+        title = "Privacy Policy",
+        onBackClick = onNavigateBack
+    ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp + 8.dp,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                    top = 8.dp,
+                    bottom = 24.dp,
                     start = 16.dp,
                     end = 16.dp
                 ),
@@ -74,7 +74,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
                         
                         // Section 1: Data Collection & Extraction
                         PolicySection(
-                            title = "DATA MINIMIZATION & EXTRACTION SECURITY",
+                            title = "Data Minimization & Extraction Security",
                             icon = Icons.Default.Security
                         ) {
                             PolicyPointRow(
@@ -92,7 +92,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
 
                         // Section 2: Account Session Protection
                         PolicySection(
-                            title = "INSTAGRAM SESSIONS & ENCRYPTION",
+                            title = "Instagram Sessions & Encryption",
                             icon = Icons.Default.Lock
                         ) {
                             PolicyPointRow(
@@ -116,7 +116,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
 
                         // Section 3: History Logs & Room Database
                         PolicySection(
-                            title = "DOWNLOAD HISTORY & LOCAL DATA",
+                            title = "Download History & Local Data",
                             icon = Icons.Default.History
                         ) {
                             PolicyPointRow(
@@ -134,7 +134,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
 
                         // Section 4: Intellectual Property & Copyright Notice
                         PolicySection(
-                            title = "INTELLECTUAL PROPERTY & COPYRIGHT",
+                            title = "Intellectual Property & Copyright",
                             icon = Icons.Default.Security
                         ) {
                             PolicyPointRow(
@@ -158,7 +158,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
 
                         // Section 5: App Permissions Transparency
                         PolicySection(
-                            title = "APP PERMISSIONS & USAGE TRANSPARENCY",
+                            title = "App Permissions & Usage Transparency",
                             icon = Icons.Default.Info
                         ) {
                             PolicyPointRow(
@@ -182,7 +182,7 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
 
                         // Section 6: Child Safety & Stability
                         PolicySection(
-                            title = "CHILD ACCESSIBILITY & STABILITY",
+                            title = "Child Accessibility & Stability",
                             icon = Icons.Default.Info
                         ) {
                             PolicyPointRow(
@@ -214,54 +214,14 @@ fun PrivacyPolicyScreen(onNavigateBack: () -> Unit) {
                 }
             }
         }
-
-        // Translucent TopBar background overlay
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 64.dp)))
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
-        ) {
-            HorizontalDivider(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            )
-        }
-
-        // Transparent TopAppBar on top of the translucent overlay
-        TopAppBar(
-            title = {
-                Text(
-                    text = "Privacy Policy",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                titleContentColor = MaterialTheme.colorScheme.onBackground,
-                navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-            ),
-            modifier = Modifier.statusBarsPadding()
-        )
     }
 }
 
 @Composable
 private fun PrivacyHeroCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 4.dp
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer
     ) {
         Column(
             modifier = Modifier
@@ -370,11 +330,9 @@ private fun PolicySection(
         }
 
         // Section Cards Content
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 2.dp
+        val tokens = rememberSettingsSurfaceTokens()
+        ExpressiveSettingsCard(
+            containerColor = tokens.cardContainer
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),

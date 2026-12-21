@@ -1,6 +1,7 @@
 package com.devson.vedinsta.plugin
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.devson.vedinsta.core.contract.CURRENT_CONTRACT_VERSION
 import com.devson.vedinsta.core.contract.ExtractorPlugin
@@ -23,12 +24,25 @@ import java.io.File
  */
 class DynamicExtractorLoader(context: Context) {
 
+    data class LoadResult(
+        val version: Int,
+        val extractors: List<PlatformExtractor>,
+        val classLoaderName: String,
+        val error: String? = null
+    )
+
     companion object {
         private const val TAG = "DynamicExtractorLoader"
         private const val PLUGINS_DIR = "extractor_plugins"
         private const val DEX_PREFIX = "extractors_v"
         private const val DEX_SUFFIX = ".dex"
         private const val ENTRY_CLASS_NAME = "com.devson.vedinsta.library.VedInstaPluginEntry"
+
+        const val PREFS_NAME = "VedInstaExtractorPluginPrefs"
+        const val KEY_VERSION_CODE = "active_plugin_version_code"
+        const val KEY_VERSION_NAME = "active_plugin_version_name"
+        const val KEY_DEX_PATH = "active_plugin_dex_path"
+        private const val KEY_LAST_CODE_CACHE_VERSION = "last_code_cache_version"
 
         private val VERSION_REGEX = Regex("""extractors_v(\d+)\.dex""")
 
@@ -64,16 +78,35 @@ class DynamicExtractorLoader(context: Context) {
 
     private val appContext = context.applicationContext
     private val pluginDir = File(appContext.filesDir, PLUGINS_DIR)
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun getInstalledVersionOnDisk(): Int {
+        val persisted = prefs.getInt(KEY_VERSION_CODE, 0)
+        if (persisted > 0) {
+            val persistedPath = prefs.getString(KEY_DEX_PATH, null)
+            if (!persistedPath.isNullOrBlank() && File(persistedPath).exists()) {
+                return persisted
+            }
+        }
+        val latest = findLatestPluginFile() ?: return 0
+        val match = VERSION_REGEX.matchEntire(latest.name)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    }
+
+    fun getInstalledVersionName(): String = prefs.getString(KEY_VERSION_NAME, "").orEmpty()
 
     /**
      * Verifies [tempFile] against [expectedSha256] using [NativeEngine.sha256File], moves it into
      * `filesDir/extractor_plugins/extractors_v{version}.dex`, marks it read-only (required by
-     * Android 14+ `DexClassLoader`), and performs a dry-run instantiation of `VedInstaPluginEntry`.
+     * Android 14+ `DexClassLoader`), clears stale `codeCacheDir` artifacts, performs a dry-run
+     * instantiation of `VedInstaPluginEntry`, and synchronously persists metadata via `commit()`.
      */
     suspend fun installAndVerify(
         tempFile: File,
         expectedSha256: String,
-        version: Int
+        version: Int,
+        versionName: String = version.toString()
     ): Boolean = withContext(Dispatchers.IO) {
         if (!tempFile.exists() || expectedSha256.isBlank() || version <= 0) {
             return@withContext false
@@ -114,6 +147,7 @@ class DynamicExtractorLoader(context: Context) {
 
         // Mandatory on Android 14 (API 34+) before passing to DexClassLoader
         targetFile.setReadOnly()
+        clearStaleCodeCacheIfNeeded(version)
 
         val dryRunOk = try {
             val loader = DexClassLoader(
@@ -138,18 +172,23 @@ class DynamicExtractorLoader(context: Context) {
         }
 
         if (!dryRunOk) {
-            targetFile.setWritable(true)
-            targetFile.delete()
+            deleteCorruptedDex(targetFile)
             return@withContext false
         }
 
         // Clean up older plugin versions after successful verification
         pluginDir.listFiles()?.forEach { file ->
             if (file.name != targetFile.name && file.name.startsWith(DEX_PREFIX) && file.name.endsWith(DEX_SUFFIX)) {
-                file.setWritable(true)
-                file.delete()
+                deleteCorruptedDex(file)
             }
         }
+
+        // Persist installed version and path synchronously before returning success
+        prefs.edit()
+            .putInt(KEY_VERSION_CODE, version)
+            .putString(KEY_VERSION_NAME, versionName)
+            .putString(KEY_DEX_PATH, targetFile.absolutePath)
+            .commit()
 
         true
     }
@@ -159,12 +198,30 @@ class DynamicExtractorLoader(context: Context) {
      * Returns `(version, extractors)`, or `(0, bundledExtractors)` on any failure.
      */
     fun loadActiveExtractors(bridge: HostBridge): Pair<Int, List<PlatformExtractor>> {
-        val activeFile = findLatestPluginFile()
-            ?: return 0 to createBundledExtractors(appContext)
+        val result = loadActiveExtractorsDetailed(bridge)
+        return result.version to result.extractors
+    }
+
+    /**
+     * Detailed variant returning [LoadResult] with the active `ClassLoader` name and any load error.
+     */
+    fun loadActiveExtractorsDetailed(bridge: HostBridge): LoadResult {
+        val activeFile = resolvePersistedOrLatestPluginFile()
+            ?: return LoadResult(
+                version = 0,
+                extractors = createBundledExtractors(appContext),
+                classLoaderName = appContext.classLoader.javaClass.simpleName
+            )
 
         return try {
             // Enforce read-only before DexClassLoader on Android 14+
             activeFile.setReadOnly()
+
+            val fileVersion = VERSION_REGEX.matchEntire(activeFile.name)
+                ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            if (fileVersion > 0) {
+                clearStaleCodeCacheIfNeeded(fileVersion)
+            }
 
             val loader = DexClassLoader(
                 activeFile.absolutePath,
@@ -176,24 +233,94 @@ class DynamicExtractorLoader(context: Context) {
             val plugin = clazz.getDeclaredConstructor().newInstance() as ExtractorPlugin
 
             if (plugin.minContractVersion > CURRENT_CONTRACT_VERSION) {
-                Log.w(TAG, "Incompatible plugin contract ${plugin.minContractVersion}; deleting ${activeFile.name}")
+                val msg = "Incompatible plugin contract v${plugin.minContractVersion} (host v$CURRENT_CONTRACT_VERSION)"
+                Log.w(TAG, "$msg; deleting ${activeFile.name}")
                 deleteCorruptedDex(activeFile)
-                return 0 to createBundledExtractors(appContext)
+                clearPersistedPluginMetadata()
+                return LoadResult(
+                    version = 0,
+                    extractors = createBundledExtractors(appContext),
+                    classLoaderName = appContext.classLoader.javaClass.simpleName,
+                    error = msg
+                )
             }
 
             val extractors = plugin.createExtractors(bridge)
             if (extractors.isEmpty()) {
-                Log.w(TAG, "Plugin ${activeFile.name} returned 0 extractors; reverting to bundled")
+                val msg = "Plugin ${activeFile.name} returned 0 extractors"
+                Log.w(TAG, "$msg; reverting to bundled")
                 deleteCorruptedDex(activeFile)
-                return 0 to createBundledExtractors(appContext)
+                clearPersistedPluginMetadata()
+                return LoadResult(
+                    version = 0,
+                    extractors = createBundledExtractors(appContext),
+                    classLoaderName = appContext.classLoader.javaClass.simpleName,
+                    error = msg
+                )
             }
 
-            plugin.pluginVersion to extractors
+            // Ensure prefs reflect the loaded disk version
+            if (prefs.getInt(KEY_VERSION_CODE, 0) != plugin.pluginVersion ||
+                prefs.getString(KEY_DEX_PATH, null) != activeFile.absolutePath
+            ) {
+                prefs.edit()
+                    .putInt(KEY_VERSION_CODE, plugin.pluginVersion)
+                    .putString(KEY_DEX_PATH, activeFile.absolutePath)
+                    .commit()
+            }
+
+            LoadResult(
+                version = plugin.pluginVersion,
+                extractors = extractors,
+                classLoaderName = loader.javaClass.simpleName,
+                error = null
+            )
         } catch (t: Throwable) {
+            val msg = "${t.javaClass.simpleName}: ${t.message ?: "Failed to load ${activeFile.name}"}"
             Log.e(TAG, "Failed to load dynamic DEX ${activeFile.name}; reverting to bundled", t)
             deleteCorruptedDex(activeFile)
-            0 to createBundledExtractors(appContext)
+            clearPersistedPluginMetadata()
+            LoadResult(
+                version = 0,
+                extractors = createBundledExtractors(appContext),
+                classLoaderName = appContext.classLoader.javaClass.simpleName,
+                error = msg
+            )
         }
+    }
+
+    /**
+     * Dry-run verification of the currently installed `.dex` for the self-test suite.
+     */
+    fun verifyInstalledPluginContract(): Pair<Boolean, String> {
+        val activeFile = resolvePersistedOrLatestPluginFile()
+            ?: return true to "No dynamic .dex installed (Bundled mode)"
+        return try {
+            activeFile.setReadOnly()
+            val loader = DexClassLoader(
+                activeFile.absolutePath,
+                appContext.codeCacheDir.absolutePath,
+                null,
+                appContext.classLoader
+            )
+            val clazz = Class.forName(ENTRY_CLASS_NAME, true, loader)
+            val plugin = clazz.getDeclaredConstructor().newInstance() as ExtractorPlugin
+            val ok = plugin.minContractVersion <= CURRENT_CONTRACT_VERSION
+            ok to "VedInstaPluginEntry v${plugin.pluginVersion} (contract v${plugin.minContractVersion})"
+        } catch (t: Throwable) {
+            false to "${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    private fun resolvePersistedOrLatestPluginFile(): File? {
+        val persistedPath = prefs.getString(KEY_DEX_PATH, null)
+        if (!persistedPath.isNullOrBlank()) {
+            val persistedFile = File(persistedPath)
+            if (persistedFile.exists() && persistedFile.length() > 0L) {
+                return persistedFile
+            }
+        }
+        return findLatestPluginFile()
     }
 
     private fun findLatestPluginFile(): File? {
@@ -208,6 +335,31 @@ class DynamicExtractorLoader(context: Context) {
             ?.second
     }
 
+    private fun clearStaleCodeCacheIfNeeded(newVersion: Int) {
+        val lastVersion = prefs.getInt(KEY_LAST_CODE_CACHE_VERSION, -1)
+        if (lastVersion != newVersion) {
+            runCatching {
+                val codeCache = appContext.codeCacheDir
+                if (codeCache.exists()) {
+                    codeCache.listFiles()?.forEach { child ->
+                        if (child.name == "oat" || child.name.startsWith("extractors")) {
+                            child.deleteRecursively()
+                        }
+                    }
+                }
+            }
+            prefs.edit().putInt(KEY_LAST_CODE_CACHE_VERSION, newVersion).commit()
+        }
+    }
+
+    private fun clearPersistedPluginMetadata() {
+        prefs.edit()
+            .putInt(KEY_VERSION_CODE, 0)
+            .putString(KEY_VERSION_NAME, "")
+            .remove(KEY_DEX_PATH)
+            .commit()
+    }
+
     private fun deleteCorruptedDex(file: File) {
         runCatching {
             file.setWritable(true)
@@ -219,11 +371,13 @@ class DynamicExtractorLoader(context: Context) {
      * Deletes all downloaded `.dex` plugin files from `filesDir/extractor_plugins`.
      */
     fun clearAllPlugins() {
-        if (!pluginDir.exists() || !pluginDir.isDirectory) return
-        pluginDir.listFiles()?.forEach { file ->
-            if (file.name.startsWith(DEX_PREFIX) && file.name.endsWith(DEX_SUFFIX)) {
-                deleteCorruptedDex(file)
+        if (pluginDir.exists() && pluginDir.isDirectory) {
+            pluginDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith(DEX_PREFIX) && file.name.endsWith(DEX_SUFFIX)) {
+                    deleteCorruptedDex(file)
+                }
             }
         }
+        clearPersistedPluginMetadata()
     }
 }

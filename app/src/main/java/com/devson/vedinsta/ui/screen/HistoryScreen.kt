@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.devson.vedinsta.ui.safeCombinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -41,11 +43,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
+import coil.size.Precision
 import com.devson.vedinsta.database.DownloadedPost
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import com.devson.vedinsta.ui.showPostOptions
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.MainViewModel
 
 @Composable
@@ -64,11 +68,20 @@ fun HistoryScreen(
     val observedPosts by mainViewModel.allDownloadedPosts.observeAsState(emptyList())
     val basePosts = posts ?: observedPosts
     var selectedPlatformFilter by remember { mutableStateOf("ALL") }
-    val displayPosts = remember(basePosts, selectedPlatformFilter) {
-        when (selectedPlatformFilter) {
-            "INSTAGRAM" -> basePosts.filter { it.platform.equals("INSTAGRAM", ignoreCase = true) }
-            "FACEBOOK" -> basePosts.filter { it.platform.equals("FACEBOOK", ignoreCase = true) }
-            else -> basePosts
+    var selectedMediaFilter by remember { mutableStateOf("ALL") }
+    val displayPosts = remember(basePosts, selectedPlatformFilter, selectedMediaFilter) {
+        basePosts.filter { post ->
+            val platformMatch = when (selectedPlatformFilter) {
+                "INSTAGRAM" -> post.platform.equals("INSTAGRAM", ignoreCase = true)
+                "FACEBOOK" -> post.platform.equals("FACEBOOK", ignoreCase = true)
+                else -> true
+            }
+            val mediaMatch = when (selectedMediaFilter) {
+                "VIDEO" -> post.hasVideo
+                "IMAGE" -> !post.hasVideo
+                else -> true
+            }
+            platformMatch && mediaMatch
         }
     }
 
@@ -80,12 +93,13 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
     ) {
         if (basePosts.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(
                         start = 12.dp,
                         end = 12.dp,
@@ -103,11 +117,47 @@ fun HistoryScreen(
                     FilterChip(
                         selected = selectedPlatformFilter == key,
                         onClick = { selectedPlatformFilter = key },
+                        shape = RoundedCornerShape(16.dp),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.appSurfaces.cardContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
                         label = {
                             Text(
                                 text = label,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    )
+                }
+
+                listOf(
+                    "VIDEO" to "Videos",
+                    "IMAGE" to "Photos"
+                ).forEach { (key, label) ->
+                    val isSelected = selectedMediaFilter == key
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            selectedMediaFilter = if (isSelected) "ALL" else key
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.appSurfaces.cardContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     )
@@ -119,7 +169,7 @@ fun HistoryScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(MaterialTheme.appSurfaces.pageBackground),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -165,7 +215,7 @@ fun HistoryScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                        .background(MaterialTheme.appSurfaces.pageBackground),
                     contentPadding = PaddingValues(
                         start = 12.dp,
                         end = 12.dp,
@@ -227,7 +277,7 @@ fun HistoryScreen(
                     columns = GridCells.Fixed(animatedColumns.coerceIn(2, 4)),
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(MaterialTheme.appSurfaces.pageBackground)
                         .pointerInput(gridColumnCount) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -434,13 +484,13 @@ fun HistoryListCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(20.dp))
             .safeCombinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Row(
             modifier = Modifier
@@ -452,23 +502,17 @@ fun HistoryListCard(
             Box(
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.appSurfaces.nestedContainer),
                 contentAlignment = Alignment.Center
             ) {
                 val context = LocalContext.current
-                val thumbnailExists = remember(post.thumbnailPath) {
-                    if (post.thumbnailPath.isEmpty()) false
-                    else {
-                        val file = File(post.thumbnailPath)
-                        file.exists() && file.canRead() && file.length() > 0
-                    }
-                }
-                if (thumbnailExists) {
+                if (post.thumbnailPath.isNotBlank()) {
                     val imageRequest = remember(post.thumbnailPath) {
                         ImageRequest.Builder(context)
                             .data(post.thumbnailPath)
                             .size(250, 250)
+                            .precision(Precision.INEXACT)
                             .crossfade(false)
                             .allowHardware(true)
                             .diskCachePolicy(CachePolicy.ENABLED)
@@ -590,33 +634,28 @@ fun HistoryGridCard(
     onLongClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val cardCorner = if (gridColumnCount >= 3) 16.dp else 20.dp
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(cardCorner))
             .safeCombinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        shape = RoundedCornerShape(cardCorner),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Thumbnail
             val context = LocalContext.current
-            val thumbnailExists = remember(post.thumbnailPath) {
-                if (post.thumbnailPath.isEmpty()) false
-                else {
-                    val file = File(post.thumbnailPath)
-                    file.exists() && file.canRead() && file.length() > 0
-                }
-            }
-            if (thumbnailExists) {
+            if (post.thumbnailPath.isNotBlank()) {
                 val imageRequest = remember(post.thumbnailPath) {
                     ImageRequest.Builder(context)
                         .data(post.thumbnailPath)
                         .size(250, 250)
+                        .precision(Precision.INEXACT)
                         .crossfade(false)
                         .allowHardware(true)
                         .diskCachePolicy(CachePolicy.ENABLED)
@@ -637,7 +676,7 @@ fun HistoryGridCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+                        .background(MaterialTheme.appSurfaces.nestedContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

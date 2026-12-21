@@ -1,9 +1,14 @@
 package com.devson.vedinsta.ui.navigation
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -13,6 +18,7 @@ import com.devson.vedinsta.ui.screen.HistoryScreen
 import com.devson.vedinsta.ui.screen.HomeScreen
 import com.devson.vedinsta.ui.screen.SessionsScreen
 import com.devson.vedinsta.ui.screen.setting.WhatsAppSaverScreen
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.InstagramAuthViewModel
 import com.devson.vedinsta.viewmodel.MainViewModel
 import com.devson.vedinsta.viewmodel.SettingsViewModel
@@ -52,8 +58,14 @@ fun MainPagerScreen(
 
     HorizontalPager(
         state = pagerState,
-        modifier = Modifier.fillMaxSize(),
-        beyondViewportPageCount = 1
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.appSurfaces.pageBackground),
+        beyondViewportPageCount = 1,
+        flingBehavior = PagerDefaults.flingBehavior(
+            state = pagerState,
+            snapAnimationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+        )
     ) { page ->
         when (page) {
             0 -> HomeScreen(

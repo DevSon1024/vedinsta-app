@@ -46,32 +46,11 @@ fun AppearanceSettingsScreen(
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()
     val isAmoledTheme by settingsViewModel.isAmoledTheme.collectAsStateWithLifecycle()
-    val isBlurEnabled by settingsViewModel.isBlurEnabled.collectAsStateWithLifecycle()
-    val blurOpacity   by settingsViewModel.blurOpacity.collectAsStateWithLifecycle()
-    val blurRadius    by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
     val isEffectivelyDark = isDark ?: isSystemInDarkTheme()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Display Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Appearance & Themes",
+        onBackClick = onNavigateBack
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -136,8 +115,16 @@ fun AppearanceSettingsScreen(
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    containerColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        rememberSettingsSurfaceTokens().nestedContainer
+                                    },
+                                    contentColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
@@ -198,81 +185,6 @@ fun AppearanceSettingsScreen(
                     checked   = isBottomNavVisible,
                     onCheckedChange = { settingsViewModel.setBottomNavVisible(it) }
                 )
-
-                AppearanceDivider()
-                AppearanceToggleRow(
-                    icon      = Icons.Default.Opacity,
-                    title     = "Blur Effect",
-                    subtitle  = "Blurred Top & Bottom Navbars (glassmorphism)",
-                    checked   = isBlurEnabled,
-                    onCheckedChange = { settingsViewModel.setBlurEnabled(it) }
-                )
-
-                if (isBlurEnabled) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 72.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Blur Tint Opacity",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${(blurOpacity * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Slider(
-                            value = blurOpacity,
-                            onValueChange = { settingsViewModel.setBlurOpacity(it) },
-                            valueRange = 0.1f..0.9f,
-                            colors = SliderDefaults.colors(
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                thumbColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Blur Intensity (Radius)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${blurRadius.toInt()} dp",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Slider(
-                            value = blurRadius,
-                            onValueChange = { settingsViewModel.setBlurRadius(it) },
-                            valueRange = 5f..50f,
-                            colors = SliderDefaults.colors(
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                thumbColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -359,14 +271,14 @@ private fun PaletteCard(
         label         = "paletteBorderColor"
     )
 
+    val tokens = rememberSettingsSurfaceTokens()
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .border(borderWidth, borderColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(borderWidth, borderColor, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
-        shape          = RoundedCornerShape(14.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = if (isSelected) 4.dp else 1.dp
+        shape          = RoundedCornerShape(18.dp),
+        color          = tokens.cardContainer
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -450,11 +362,9 @@ private fun ColorPreviewStrip() {
         MaterialTheme.colorScheme.outline,
     )
 
-    Surface(
-        modifier       = Modifier.fillMaxWidth(),
-        shape          = RoundedCornerShape(16.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -500,14 +410,11 @@ private fun AppearanceSectionLabel(label: String) {
 
 @Composable
 private fun AppearanceCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier       = Modifier.fillMaxWidth(),
-        shape          = RoundedCornerShape(16.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp
-    ) {
-        Column(content = content)
-    }
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer,
+        content = content
+    )
 }
 
 @Composable

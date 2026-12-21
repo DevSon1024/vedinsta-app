@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.core.content.FileProvider
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.WhatsAppState
 import com.devson.vedinsta.viewmodel.WhatsAppViewModel
 
@@ -87,19 +89,19 @@ fun WhatsAppSaverScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
     ) {
         Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background),
+                .background(MaterialTheme.appSurfaces.pageBackground),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = MaterialTheme.appSurfaces.pageBackground
             ) {
                 Tab(
                     selected = selectedTab == 0,
@@ -352,26 +354,34 @@ fun StatusesGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        itemsIndexed(statuses, key = { _, file -> file.uri.toString() }) { index, file ->
+        itemsIndexed(
+            items = statuses,
+            key = { _, file -> file.uri.toString() },
+            contentType = { _, _ -> "RecentStatusItem" }
+        ) { index, file ->
             val isSaved = savedStatuses.contains(file.name)
             val isSelected = selectedFiles.contains(file.uri)
-            StatusItem(
-                file = file,
-                isSaved = isSaved,
-                isSelected = isSelected,
-                isSelectionMode = isSelectionMode,
-                onSaveClick = { onSaveClick(file) },
-                onSaveAudioClick = { onSaveAudioClick(file) },
-                onItemClick = {
+            val onItemClick = remember(file.uri, isSelectionMode, index) {
+                {
                     if (isSelectionMode) {
                         onToggleSelect(file)
                     } else {
                         onStatusClick(index)
                     }
-                },
-                onItemLongClick = {
-                    onToggleSelect(file)
                 }
+            }
+            val onItemLongClick = remember(file.uri) { { onToggleSelect(file) } }
+            val onSave = remember(file.uri) { { onSaveClick(file) } }
+            val onSaveAudio = remember(file.uri) { { onSaveAudioClick(file) } }
+            StatusItem(
+                file = file,
+                isSaved = isSaved,
+                isSelected = isSelected,
+                isSelectionMode = isSelectionMode,
+                onSaveClick = onSave,
+                onSaveAudioClick = onSaveAudio,
+                onItemClick = onItemClick,
+                onItemLongClick = onItemLongClick
             )
         }
     }
@@ -413,7 +423,7 @@ fun StatusItem(
                 onLongClick = onItemLongClick
             ),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -560,11 +570,17 @@ fun PreservedStatusesGrid(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            itemsIndexed(statuses, key = { _, file -> file.absolutePath }) { _, file ->
+            itemsIndexed(
+                items = statuses,
+                key = { _, file -> file.absolutePath },
+                contentType = { _, _ -> "PreservedStatusItem" }
+            ) { _, file ->
+                val onDelete = remember(file.absolutePath) { { onDeleteClick(file) } }
+                val onClick = remember(file.absolutePath) { { onStatusClick(file) } }
                 PreservedStatusItem(
                     file = file,
-                    onDeleteClick = { onDeleteClick(file) },
-                    onItemClick = { onStatusClick(file) }
+                    onDeleteClick = onDelete,
+                    onItemClick = onClick
                 )
             }
         }
@@ -584,8 +600,10 @@ fun PreservedStatusItem(
 
     val imageRequest = remember(file.absolutePath) {
         ImageRequest.Builder(context)
-            .data(file)
+            .data(file.absolutePath)
             .size(300, 300)
+            .precision(Precision.INEXACT)
+            .allowHardware(true)
             .diskCachePolicy(CachePolicy.DISABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .crossfade(true)
@@ -599,7 +617,7 @@ fun PreservedStatusItem(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onItemClick),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -665,7 +683,7 @@ fun BoxScope.SelectionActionBar(
         Surface(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = MaterialTheme.appSurfaces.cardContainer,
             tonalElevation = 6.dp,
             shadowElevation = 8.dp
         ) {

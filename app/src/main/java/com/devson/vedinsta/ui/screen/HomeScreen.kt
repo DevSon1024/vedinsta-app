@@ -3,6 +3,13 @@ package com.devson.vedinsta.ui.screen
 import android.R
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -35,8 +42,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.CachePolicy
+import coil.size.Precision
 import com.devson.vedinsta.core.contract.MediaPlatform
 import com.devson.vedinsta.database.DownloadedPost
+import com.devson.vedinsta.ui.theme.appSurfaces
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.getValue
@@ -88,26 +97,34 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
             .verticalScroll(scrollState)
     ) {
         Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding() + 16.dp))
 
-        // URL Input Card
+        // Expressive Link-Paste Hero Card
         Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(28.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                containerColor = MaterialTheme.appSurfaces.cardContainer
             )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Text(
+                    text = "Save Media Instantly",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
@@ -120,7 +137,13 @@ fun HomeScreen(
                         )
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.appSurfaces.nestedContainer,
+                        focusedContainerColor = MaterialTheme.appSurfaces.nestedContainer,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(
                         onGo = {
@@ -130,63 +153,117 @@ fun HomeScreen(
                         }
                     ),
                     trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (urlInput.isNotEmpty()) {
-                                IconButton(onClick = { urlInput = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
-                                    if (pasted.isNotEmpty()) {
-                                        urlInput = pasted
-                                    }
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentPaste,
-                                        contentDescription = "Paste",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                            if (urlInput.isNotBlank()) {
-                                IconButton(onClick = { onExtractUrl(urlInput.trim()) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = "Download",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                        if (urlInput.isNotEmpty()) {
+                            IconButton(onClick = { urlInput = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (detectedPlatform != MediaPlatform.UNKNOWN) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val pillColor = if (detectedPlatform == MediaPlatform.FACEBOOK) {
-                        Color(0xFF1877F2)
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = pillColor.copy(alpha = 0.14f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+                            if (pasted.isNotEmpty()) {
+                                urlInput = pasted
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = "Paste from Clipboard",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.ContentPaste,
+                                contentDescription = "Paste from Clipboard",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.appSurfaces.nestedContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            leadingIconContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = null,
+                        shape = RoundedCornerShape(16.dp)
+                    )
+
+                    AnimatedVisibility(
+                        visible = detectedPlatform != MediaPlatform.UNKNOWN,
+                        enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.9f)
                     ) {
-                        Text(
-                            text = "Detected: ${detectedPlatform.displayName}",
-                            color = pillColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        val pillColor = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                            Color(0xFF1877F2)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = pillColor.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = detectedPlatform.displayName,
+                                color = pillColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (urlInput.isNotBlank()) {
+                            onExtractUrl(urlInput.trim())
+                        } else {
+                            onFabAction()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    AnimatedContent(
+                        targetState = urlInput.isNotBlank(),
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "HomeCtaMorph"
+                    ) { hasUrl ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (hasUrl) Icons.Default.Download else Icons.Default.ContentPaste,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (hasUrl) "Extract & Download" else "Paste & Download",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
                     }
                 }
             }
@@ -215,11 +292,11 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(120.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .clickable { onNavigateToFavorites() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -267,11 +344,11 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(120.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .clickable { onNavigateToWhatsAppSaver() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -319,11 +396,11 @@ fun HomeScreen(
                 modifier = Modifier
                     .weight(1f)
                     .height(120.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .clickable { onNavigateToSessions() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -376,9 +453,9 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .clickable { onNavigateToSecurityLimits() },
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -479,9 +556,9 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = MaterialTheme.appSurfaces.cardContainer
                 )
             ) {
                 Column(
@@ -553,7 +630,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .height(205.dp)
                             .maskClip(MaterialTheme.shapes.extraLarge)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .background(MaterialTheme.appSurfaces.cardContainer)
                             .clickable { onNavigateToHistory() },
                         contentAlignment = Alignment.Center
                     ) {
@@ -598,8 +675,10 @@ fun HomeScreen(
                     val post = recentPosts[index]
                     val imageRequest = remember(post.thumbnailPath) {
                         ImageRequest.Builder(context)
-                            .data(if (post.thumbnailPath.isNotEmpty()) File(post.thumbnailPath) else null)
+                            .data(post.thumbnailPath.takeIf { it.isNotEmpty() })
                             .size(300, 300)
+                            .precision(Precision.INEXACT)
+                            .allowHardware(true)
                             .crossfade(true)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
@@ -743,7 +822,7 @@ private fun HomeQuotaProgressRow(
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp)),
             color = progressColor,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
+            trackColor = MaterialTheme.appSurfaces.nestedContainer
         )
     }
 }

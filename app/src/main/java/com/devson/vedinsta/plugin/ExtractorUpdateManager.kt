@@ -212,7 +212,8 @@ class ExtractorUpdateManager(
             val verified = loader.installAndVerify(
                 tempFile = tempFile,
                 expectedSha256 = release.sha256,
-                version = release.versionCode
+                version = release.versionCode,
+                versionName = release.versionName
             )
             if (!verified) {
                 return@withContext InstallResult.Error(
@@ -220,19 +221,16 @@ class ExtractorUpdateManager(
                 )
             }
 
-            val bridge = AppHostBridge(appContext)
-            val (loadedVersion, extractors) = loader.loadActiveExtractors(bridge)
-            if (loadedVersion <= 0 || extractors.isEmpty()) {
+            val targetRouter = router ?: UnifiedMediaRouter.getInstance(appContext)
+            val loadedVersion = targetRouter.loadDynamicPluginIfAvailable(appContext)
+            if (loadedVersion <= 0) {
                 return@withContext InstallResult.Error("Failed to activate downloaded engine")
             }
-
-            UnifiedMediaRouter.updateGlobalExtractors(extractors)
-            router?.swapExtractors(extractors)
 
             prefs.edit()
                 .putInt(KEY_VERSION_CODE, release.versionCode)
                 .putString(KEY_VERSION_NAME, release.versionName)
-                .apply()
+                .commit()
 
             InstallResult.Success(release.versionCode, release.versionName)
         } catch (e: IOException) {
@@ -253,8 +251,8 @@ class ExtractorUpdateManager(
         prefs.edit()
             .putInt(KEY_VERSION_CODE, 0)
             .putString(KEY_VERSION_NAME, "")
-            .apply()
-        UnifiedMediaRouter.resetGlobalExtractors()
-        router?.swapExtractors(DynamicExtractorLoader.createBundledExtractors(appContext))
+            .commit()
+        val targetRouter = router ?: UnifiedMediaRouter.getInstance(appContext)
+        targetRouter.resetToBundled(lastError = null)
     }
 }

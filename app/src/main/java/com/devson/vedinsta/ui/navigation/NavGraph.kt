@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -43,10 +44,6 @@ import com.devson.vedinsta.ui.*
 import com.devson.vedinsta.viewmodel.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,15 +56,18 @@ import com.devson.vedinsta.ui.screen.FacebookLoginScreen
 import com.devson.vedinsta.ui.screen.InstagramLoginScreen
 import com.devson.vedinsta.ui.screen.MediaSelectionCarouselScreen
 import com.devson.vedinsta.ui.screen.NotificationsScreen
-import com.devson.vedinsta.ui.screen.PostViewScreen
+import com.devson.vedinsta.ui.screen.postview.PostViewScreen
 import com.devson.vedinsta.ui.screen.WhatsAppStatusViewScreen
 import com.devson.vedinsta.ui.screen.setting.AboutScreen
 import com.devson.vedinsta.ui.screen.setting.AdvancedSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.AppearanceSettingsScreen
+import com.devson.vedinsta.ui.screen.setting.DownloadMediaSettingsScreen
+import com.devson.vedinsta.ui.screen.setting.EngineSettingsScreen
 import com.devson.vedinsta.ui.screen.setting.PrivacyPolicyScreen
 import com.devson.vedinsta.ui.screen.setting.SecurityLimitsScreen
 import com.devson.vedinsta.ui.screen.setting.SettingsScreen
 import com.devson.vedinsta.ui.screen.setting.StorageSettingsScreen
+import com.devson.vedinsta.ui.theme.appSurfaces
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +82,6 @@ fun MainAppScreen(
     onThemeChanged: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    val hazeState = remember { HazeState() }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -107,12 +106,10 @@ fun MainAppScreen(
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val isSessionActive = authState is InstagramAuthState.LoggedIn
 
-    val isBlurEnabled by settingsViewModel.isBlurEnabled.collectAsStateWithLifecycle()
-    val blurOpacity by settingsViewModel.blurOpacity.collectAsStateWithLifecycle()
-    val blurRadius by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
     val isLegalNoticeAccepted by settingsViewModel.isLegalNoticeAccepted.collectAsStateWithLifecycle()
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()
+    val isExpandedScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     val favoritePostIds by mainViewModel.favoritePostIds.collectAsStateWithLifecycle()
     val isFavoriteHelper = { postId: String -> favoritePostIds.contains(postId) }
@@ -186,10 +183,16 @@ fun MainAppScreen(
         topBar = {
             if (currentRoute != Screen.PostView.route &&
                 currentRoute != Screen.Login.route &&
+                currentRoute != Screen.Settings.route &&
+                currentRoute != Screen.About.route &&
+                currentRoute != Screen.PrivacyPolicy.route &&
+                currentRoute != Screen.SecurityLimits.route &&
                 currentRoute != Screen.Appearance.route &&
                 currentRoute != Screen.DownloaderDetails.route &&
                 currentRoute != Screen.AdvancedSettings.route &&
                 currentRoute != Screen.StorageSettings.route &&
+                currentRoute != Screen.EngineSettings.route &&
+                currentRoute != Screen.DownloadMediaSettings.route &&
                 currentRoute != Screen.WhatsAppStatusView.route) {
 
                 VedInstaTopAppBar(
@@ -213,22 +216,7 @@ fun MainAppScreen(
                     },
                     showBackButton = currentRoute != Screen.MainPager.route,
                     onBackClick = { navController.popBackStack() },
-                    containerColor = if (isBlurEnabled) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.background
-                    },
-                    modifier = if (isBlurEnabled) {
-                        Modifier.hazeChild(
-                            state = hazeState,
-                            style = HazeStyle(
-                                blurRadius = blurRadius.dp,
-                                tint = MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
-                            )
-                        )
-                    } else {
-                        Modifier
-                    },
+                    containerColor = MaterialTheme.appSurfaces.pageBackground,
                     actions = {
                         if (currentRoute == Screen.MainPager.route) {
                             if (currentMainPage == 0) {
@@ -241,7 +229,7 @@ fun MainAppScreen(
                                 )
 
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -259,7 +247,7 @@ fun MainAppScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -270,7 +258,7 @@ fun MainAppScreen(
                                 }
                             } else if (currentMainPage == 3 || currentMainPage == 4) {
                                 IconButton(
-                                    onClick = { navController.navigate(Screen.Settings.route) },
+                                    onClick = { navController.navigateSafely(Screen.Settings.route) },
                                     modifier = Modifier.padding(end = 8.dp)
                                 ) {
                                     Icon(
@@ -286,16 +274,12 @@ fun MainAppScreen(
             }
         },
         bottomBar = {
-            if (isBottomNavVisible && currentRoute == Screen.MainPager.route) {
+            if (!isExpandedScreen && isBottomNavVisible && currentRoute == Screen.MainPager.route) {
                 CapsuleNavigationBar(
                     currentMainPage = currentMainPage,
                     onPageSelected = { page ->
                         scope.launch { pagerState.animateScrollToPage(page) }
                     },
-                    isBlurEnabled = isBlurEnabled,
-                    hazeState = hazeState,
-                    blurRadius = blurRadius,
-                    blurOpacity = blurOpacity,
                     isNavBarTransparent = navBarTransparent
                 )
             }
@@ -354,54 +338,88 @@ fun MainAppScreen(
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.appSurfaces.pageBackground
     ) { paddingValues ->
         val applyPadding = currentRoute != Screen.PostView.route &&
             currentRoute != Screen.Login.route &&
+            currentRoute != Screen.Settings.route &&
+            currentRoute != Screen.About.route &&
+            currentRoute != Screen.PrivacyPolicy.route &&
+            currentRoute != Screen.SecurityLimits.route &&
             currentRoute != Screen.Appearance.route &&
             currentRoute != Screen.DownloaderDetails.route &&
+            currentRoute != Screen.AdvancedSettings.route &&
+            currentRoute != Screen.StorageSettings.route &&
+            currentRoute != Screen.EngineSettings.route &&
+            currentRoute != Screen.DownloadMediaSettings.route &&
             currentRoute != Screen.WhatsAppStatusView.route
         val screenPadding = if (applyPadding) {
             PaddingValues(
-                top = if (isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
+                top = 0.dp,
                 bottom = paddingValues.calculateBottomPadding()
             )
         } else {
             PaddingValues(0.dp)
         }
         
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .let { modifier ->
-                    if (isBlurEnabled) {
-                        modifier.haze(hazeState)
-                    } else {
-                        modifier
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isExpandedScreen && isBottomNavVisible && currentRoute == Screen.MainPager.route) {
+                NavigationRail(
+                    containerColor = MaterialTheme.appSurfaces.navChromeContainer
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val railItems = listOf(
+                        Triple(0, Icons.Default.Home, "Home"),
+                        Triple(1, Icons.Default.History, "History"),
+                        Triple(2, Icons.Default.Favorite, "Favorites"),
+                        Triple(3, Icons.Default.Download, "WA Status"),
+                        Triple(4, Icons.Default.AccountBox, "Sessions")
+                    )
+                    railItems.forEach { (pageIndex, icon, label) ->
+                        val selected = currentMainPage == pageIndex
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "railIconScale"
+                        )
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = {
+                                scope.launch { pagerState.animateScrollToPage(pageIndex) }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.scale(iconScale)
+                                )
+                            },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
                     }
                 }
-                .padding(
-                    top = if (applyPadding && !isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
-                    bottom = 0.dp
-                )
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = Screen.MainPager.route,
-                modifier = Modifier.fillMaxSize(),
-                enterTransition = {
-                    slideInHorizontally(initialOffsetX = { it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300))
-                },
-                exitTransition = {
-                    slideOutHorizontally(targetOffsetX = { -it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
-                },
-                popEnterTransition = {
-                    slideInHorizontally(initialOffsetX = { -it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300))
-                },
-                popExitTransition = {
-                    slideOutHorizontally(targetOffsetX = { it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300))
-                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(
+                        top = if (applyPadding) paddingValues.calculateTopPadding() else 0.dp,
+                        bottom = 0.dp
+                    )
             ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = Screen.MainPager.route,
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = { NavTransitions.sharedAxisXEnter },
+                    exitTransition = { NavTransitions.sharedAxisXExit },
+                    popEnterTransition = { NavTransitions.sharedAxisXPopEnter },
+                    popExitTransition = { NavTransitions.sharedAxisXPopExit }
+                ) {
                 composable(Screen.MainPager.route) {
                     MainPagerScreen(
                         pagerState = pagerState,
@@ -428,24 +446,30 @@ fun MainAppScreen(
                             extractionViewModel.extractMedia(url, authViewModel)
                         },
                         onPostClick = { post ->
-                            navController.navigate(Screen.PostView.createRoute(post.postId))
+                            navController.navigateSafely(Screen.PostView.createRoute(post.postId))
                         },
                         onNavigateToWhatsAppStatus = { index ->
-                            navController.navigate(Screen.WhatsAppStatusView.createRoute(index))
+                            navController.navigateSafely(Screen.WhatsAppStatusView.createRoute(index))
                         },
                         onNavigateToLogin = {
-                            navController.navigate(Screen.Login.route)
+                            navController.navigateSafely(Screen.Login.route)
                         },
                         onNavigateToFacebookLogin = {
-                            navController.navigate(Screen.FacebookLogin.route)
+                            navController.navigateSafely(Screen.FacebookLogin.route)
                         },
                         onNavigateToSecurityLimits = {
-                            navController.navigate(Screen.SecurityLimits.route)
+                            navController.navigateSafely(Screen.SecurityLimits.route)
                         },
                         contentPadding = screenPadding
                     )
                 }
-                composable(Screen.DownloaderDetails.route) {
+                composable(
+                    route = Screen.DownloaderDetails.route,
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
+                ) {
                     MediaSelectionCarouselScreen(
                         authViewModel = authViewModel,
                         extractionViewModel = extractionViewModel,
@@ -463,7 +487,13 @@ fun MainAppScreen(
                         }
                     )
                 }
-                composable(Screen.Login.route) {
+                composable(
+                    route = Screen.Login.route,
+                    enterTransition = { NavTransitions.fadeThroughEnter },
+                    exitTransition = { NavTransitions.fadeThroughExit },
+                    popEnterTransition = { NavTransitions.fadeThroughPopEnter },
+                    popExitTransition = { NavTransitions.fadeThroughPopExit }
+                ) {
                     InstagramLoginScreen(
                         authViewModel = authViewModel,
                         onBackClick = { navController.popBackStack() }
@@ -475,7 +505,13 @@ fun MainAppScreen(
                         }
                     }
                 }
-                composable(Screen.FacebookLogin.route) {
+                composable(
+                    route = Screen.FacebookLogin.route,
+                    enterTransition = { NavTransitions.fadeThroughEnter },
+                    exitTransition = { NavTransitions.fadeThroughExit },
+                    popEnterTransition = { NavTransitions.fadeThroughPopEnter },
+                    popExitTransition = { NavTransitions.fadeThroughPopExit }
+                ) {
                     FacebookLoginScreen(
                         onBackClick = { navController.popBackStack() },
                         onLoginSuccess = { navController.popBackStack() }
@@ -484,12 +520,23 @@ fun MainAppScreen(
                 composable(Screen.Settings.route) {
                     SettingsScreen(
                         settingsViewModel = settingsViewModel,
-                        onNavigateToAbout = { navController.navigate(Screen.About.route) },
-                        onNavigateToAppearance = { navController.navigate(Screen.Appearance.route) },
-                        onNavigateToPrivacyPolicy = { navController.navigate(Screen.PrivacyPolicy.route) },
-                        onNavigateToAdvancedSettings = { navController.navigate(Screen.AdvancedSettings.route) },
-                        onNavigateToSecurityLimits = { navController.navigate(Screen.SecurityLimits.route) },
-                        onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) },
+                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateToAbout = { navController.navigateSafely(Screen.About.route) },
+                        onNavigateToAppearance = { navController.navigateSafely(Screen.Appearance.route) },
+                        onNavigateToPrivacyPolicy = { navController.navigateSafely(Screen.PrivacyPolicy.route) },
+                        onNavigateToAdvancedSettings = { navController.navigateSafely(Screen.AdvancedSettings.route) },
+                        onNavigateToSecurityLimits = { navController.navigateSafely(Screen.SecurityLimits.route) },
+                        onNavigateToStorageSettings = { navController.navigateSafely(Screen.StorageSettings.route) },
+                        onNavigateToEngineSettings = { navController.navigateSafely(Screen.EngineSettings.route) },
+                        onNavigateToDownloadMediaSettings = { navController.navigateSafely(Screen.DownloadMediaSettings.route) },
+                        onNavigateToSessions = {
+                            scope.launch { pagerState.animateScrollToPage(4) }
+                            navController.popBackStack(Screen.MainPager.route, inclusive = false)
+                        },
+                        onNavigateToWhatsAppSaver = {
+                            scope.launch { pagerState.animateScrollToPage(3) }
+                            navController.popBackStack(Screen.MainPager.route, inclusive = false)
+                        },
                         onThemeChanged = onThemeChanged,
                         contentPadding = screenPadding
                     )
@@ -498,6 +545,19 @@ fun MainAppScreen(
                     StorageSettingsScreen(
                         settingsViewModel = settingsViewModel,
                         onNavigateBack = { navController.popBackStack() }
+                    )
+                }
+                composable(Screen.EngineSettings.route) {
+                    EngineSettingsScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        settingsViewModel = settingsViewModel
+                    )
+                }
+                composable(Screen.DownloadMediaSettings.route) {
+                    DownloadMediaSettingsScreen(
+                        settingsViewModel = settingsViewModel,
+                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateToStorageSettings = { navController.navigate(Screen.StorageSettings.route) }
                     )
                 }
                 composable(Screen.AdvancedSettings.route) {
@@ -563,10 +623,10 @@ fun MainAppScreen(
                 composable(
                     route = Screen.PostView.route,
                     arguments = listOf(navArgument("postId") { type = NavType.StringType }),
-                    enterTransition = { fadeIn(tween(250)) },
-                    exitTransition = { fadeOut(tween(250)) },
-                    popEnterTransition = { fadeIn(tween(250)) },
-                    popExitTransition = { fadeOut(tween(250)) }
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
                 ) { backStackEntry ->
                     val postId = backStackEntry.arguments?.getString("postId").orEmpty()
                     var post by remember { mutableStateOf<DownloadedPost?>(null) }
@@ -592,10 +652,10 @@ fun MainAppScreen(
                 composable(
                     route = Screen.WhatsAppStatusView.route,
                     arguments = listOf(navArgument("initialIndex") { type = NavType.IntType }),
-                    enterTransition = { fadeIn(tween(250)) },
-                    exitTransition = { fadeOut(tween(250)) },
-                    popEnterTransition = { fadeIn(tween(250)) },
-                    popExitTransition = { fadeOut(tween(250)) }
+                    enterTransition = { NavTransitions.mediaViewerEnter },
+                    exitTransition = { NavTransitions.mediaViewerExit },
+                    popEnterTransition = { NavTransitions.mediaViewerPopEnter },
+                    popExitTransition = { NavTransitions.mediaViewerPopExit }
                 ) { backStackEntry ->
                     val initialIndex = backStackEntry.arguments?.getInt("initialIndex") ?: 0
                     WhatsAppStatusViewScreen(
@@ -890,6 +950,7 @@ fun MainAppScreen(
                     }
                 )
             }
+            }
         }
     }
 }
@@ -938,10 +999,6 @@ fun NotificationBadge(
 fun CapsuleNavigationBar(
     currentMainPage: Int,
     onPageSelected: (Int) -> Unit,
-    isBlurEnabled: Boolean,
-    hazeState: HazeState,
-    blurRadius: Float,
-    blurOpacity: Float,
     isNavBarTransparent: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -956,15 +1013,13 @@ fun CapsuleNavigationBar(
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = if (isBlurEnabled) {
-                MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
-            } else if (isNavBarTransparent) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.70f)
+            color = if (isNavBarTransparent) {
+                MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = 0.85f)
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.appSurfaces.navChromeContainer
             },
             tonalElevation = 0.dp,
-            shadowElevation = if (isNavBarTransparent || isBlurEnabled) 0.dp else 6.dp,
+            shadowElevation = if (isNavBarTransparent) 0.dp else 6.dp,
             border = BorderStroke(
                 1.dp,
                 if (isNavBarTransparent) {
@@ -977,20 +1032,6 @@ fun CapsuleNavigationBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(32.dp))
-                .let { mod ->
-                    if (isBlurEnabled) {
-                        mod.hazeChild(
-                            state = hazeState,
-                            shape = RoundedCornerShape(32.dp),
-                            style = HazeStyle(
-                                blurRadius = blurRadius.dp,
-                                tint = MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
-                            )
-                        )
-                    } else {
-                        mod
-                    }
-                }
         ) {
             Row(
                 modifier = Modifier

@@ -60,17 +60,17 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
         "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    ExpressiveSettingsScaffold(
+        title = "About VedInsta",
+        onBackClick = onNavigateBack
+    ) { paddingValues ->
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                .padding(paddingValues),
             contentPadding = PaddingValues(
-                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp + 8.dp,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                top = 8.dp,
+                bottom = 24.dp,
                 start = 16.dp,
                 end = 16.dp
             ),
@@ -78,12 +78,9 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
         ) {
             // App Branding Header Card
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    )
+                val tokens = rememberSettingsSurfaceTokens()
+                ExpressiveSettingsCard(
+                    containerColor = tokens.cardContainer
                 ) {
                     Column(
                         modifier = Modifier
@@ -123,44 +120,39 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
 
             // Links and Actions Card
             item {
-                Text(
-                    text = "Links & Support",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
-                )
-                
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column {
-                        ActionRow(
+                ExpressiveSettingsGroup(title = "Links & Support") {
+                    item { shape ->
+                        ExpressiveSettingsRow(
                             title = "Visit GitHub Repository",
                             subtitle = "View code, star, or fork the project",
                             icon = Icons.Default.Info,
+                            shape = shape,
                             onClick = {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/DevSon1024/vedinsta-app/"))
                                 context.startActivity(intent)
                             }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        ActionRow(
+                    }
+                    item { shape ->
+                        ExpressiveSettingsRow(
                             title = "Latest Releases",
                             subtitle = "Download newest APK version",
                             icon = Icons.AutoMirrored.Filled.Launch,
+                            shape = shape,
                             onClick = {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/DevSon1024/vedinsta-app/releases/latest"))
                                 context.startActivity(intent)
                             }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                        ActionRow(
+                    }
+                    item { shape ->
+                        ExpressiveSettingsRow(
                             title = "Report an Issue",
                             subtitle = "Report bugs, crashes, or suggest features",
                             icon = Icons.Default.Warning,
+                            shape = shape,
+                            iconContainerColor = MaterialTheme.colorScheme.errorContainer,
+                            iconColor = MaterialTheme.colorScheme.onErrorContainer,
                             onClick = {
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/DevSon1024/vedinsta-app/issues"))
                                 context.startActivity(intent)
@@ -172,19 +164,16 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
 
             // System Information Card
             item {
+                val tokens = rememberSettingsSurfaceTokens()
                 Text(
                     text = "System Information",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp)
                 )
-                
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
+
+                ExpressiveSettingsCard(containerColor = tokens.cardContainer) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -197,19 +186,16 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
 
             // Libraries Credits Card
             item {
+                val tokens = rememberSettingsSurfaceTokens()
                 Text(
                     text = "Open Source Credits",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp)
                 )
-                
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
+
+                ExpressiveSettingsCard(containerColor = tokens.cardContainer) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -246,44 +232,6 @@ fun AboutScreen(onNavigateBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
-
-        // Translucent TopBar background overlay
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsTopHeight(WindowInsets.statusBars.add(WindowInsets(top = 64.dp)))
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
-        ) {
-            HorizontalDivider(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            )
-        }
-
-        // Transparent TopAppBar on top of the translucent overlay
-        TopAppBar(
-            title = {
-                Text(
-                    text = "About",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                titleContentColor = MaterialTheme.colorScheme.onBackground,
-                navigationIconContentColor = MaterialTheme.colorScheme.onBackground
-            ),
-            modifier = Modifier.statusBarsPadding()
-        )
     }
 }
 

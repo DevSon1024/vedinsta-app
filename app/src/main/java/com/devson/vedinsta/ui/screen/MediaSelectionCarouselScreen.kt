@@ -1,5 +1,8 @@
 package com.devson.vedinsta.ui.screen
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -286,42 +289,44 @@ fun MediaSelectionCarouselScreen(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        val instagramUrl = extractionViewModel.lastExtractedUrl
-                        val selectedItems = if (selectedIndexes.isEmpty()) {
-                            val currentItem = successState.extractedPost.mediaList[pagerState.currentPage]
-                            val currentIdx = currentItem.index ?: 1
-                            extractionViewModel.toggleSelection(currentIdx)
-                            listOf(currentItem)
-                        } else {
-                            successState.extractedPost.mediaList.filter { selectedIndexes.contains(it.index ?: -1) }
-                        }
-
-                        val containsVideo = selectedItems.any { it.type == "video" }
-                        val isReel = instagramUrl.contains("/reel/", ignoreCase = true) || instagramUrl.contains("/reels/", ignoreCase = true) || containsVideo
-
-                        extractionViewModel.downloadSelected(successState.extractedPost, instagramUrl, globalQuality)
-                        onNavigateToNotifications()
-                    },
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
                         .padding(horizontal = 16.dp),
-                    enabled = !isQuotaExceeded,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isQuotaExceeded) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
-                        contentColor = if (isQuotaExceeded) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                        disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(28.dp)
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shadowElevation = 6.dp
                 ) {
-                    Text(
-                        if (isQuotaExceeded) "LIMIT EXCEEDED" else "DOWNLOAD (${selectedIndexes.size}/${successState.extractedPost.mediaList.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
+                    Button(
+                        onClick = {
+                            val instagramUrl = extractionViewModel.lastExtractedUrl
+                            if (selectedIndexes.isEmpty()) {
+                                val currentItem = successState.extractedPost.mediaList[pagerState.currentPage]
+                                val currentIdx = currentItem.index ?: 1
+                                extractionViewModel.toggleSelection(currentIdx)
+                            }
+                            extractionViewModel.downloadSelected(successState.extractedPost, instagramUrl, globalQuality)
+                            onNavigateToNotifications()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                            .height(52.dp),
+                        enabled = !isQuotaExceeded,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isQuotaExceeded) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primary,
+                            contentColor = if (isQuotaExceeded) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                            disabledContentColor = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.5f)
+                        ),
+                        shape = RoundedCornerShape(24.dp)
+                    ) {
+                        Text(
+                            if (isQuotaExceeded) "LIMIT EXCEEDED" else "DOWNLOAD (${selectedIndexes.size}/${successState.extractedPost.mediaList.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
@@ -420,19 +425,31 @@ fun MediaSelectionCard(
                 }
             }
 
+            val checkScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.08f else 0.94f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "selectionCheckScale"
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(16.dp)
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(30.dp)
+                    .graphicsLayer {
+                        scaleX = checkScale
+                        scaleY = checkScale
+                    }
+                    .clip(CircleShape)
                     .border(
                         width = 2.dp,
                         color = Color.White,
-                        shape = RoundedCornerShape(6.dp)
+                        shape = CircleShape
                     )
                     .background(
-                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.4f)
+                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.45f)
                     )
                     .clickable { onToggleSelection(idx) },
                 contentAlignment = Alignment.Center

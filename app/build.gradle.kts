@@ -127,6 +127,10 @@ android {
         compose = true
     }
 
+    composeCompiler {
+        stabilityConfigurationFile.set(layout.projectDirectory.file("compose_stability_config.conf"))
+    }
+
     // Packaging - strip unused licence/metadata files to reduce APK size
     packaging {
         resources {
@@ -174,7 +178,6 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.runtime.livedata)
     implementation(libs.androidx.graphics.shapes)   // LoadingIndicator morphing polygons
-    implementation(libs.haze)
     implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
