@@ -39,6 +39,7 @@ import androidx.core.content.FileProvider
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.WhatsAppState
 import com.devson.vedinsta.viewmodel.WhatsAppViewModel
 
@@ -88,19 +89,19 @@ fun WhatsAppSaverScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.appSurfaces.pageBackground)
     ) {
         Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background),
+                .background(MaterialTheme.appSurfaces.pageBackground),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PrimaryTabRow(
                 selectedTabIndex = selectedTab,
                 modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background
+                containerColor = MaterialTheme.appSurfaces.pageBackground
             ) {
                 Tab(
                     selected = selectedTab == 0,
@@ -422,7 +423,7 @@ fun StatusItem(
                 onLongClick = onItemLongClick
             ),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -616,7 +617,7 @@ fun PreservedStatusItem(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onItemClick),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.appSurfaces.cardContainer)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
@@ -682,7 +683,7 @@ fun BoxScope.SelectionActionBar(
         Surface(
             modifier = Modifier.fillMaxWidth().height(64.dp),
             shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = MaterialTheme.appSurfaces.cardContainer,
             tonalElevation = 6.dp,
             shadowElevation = 8.dp
         ) {

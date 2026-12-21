@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.sp
 import com.devson.vedinsta.database.DownloadedPost
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.getValue
+import com.devson.vedinsta.ui.theme.appSurfaces
 import com.devson.vedinsta.viewmodel.MainViewModel
 
 @Composable
@@ -34,7 +35,7 @@ fun FavoritesScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(MaterialTheme.appSurfaces.pageBackground)
                 .padding(contentPadding),
             contentAlignment = Alignment.Center
         ) {

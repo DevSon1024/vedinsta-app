@@ -46,9 +46,6 @@ fun AppearanceSettingsScreen(
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()
     val isAmoledTheme by settingsViewModel.isAmoledTheme.collectAsStateWithLifecycle()
-    val isBlurEnabled by settingsViewModel.isBlurEnabled.collectAsStateWithLifecycle()
-    val blurOpacity   by settingsViewModel.blurOpacity.collectAsStateWithLifecycle()
-    val blurRadius    by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
     val isEffectivelyDark = isDark ?: isSystemInDarkTheme()
 
     ExpressiveSettingsScaffold(
@@ -188,81 +185,6 @@ fun AppearanceSettingsScreen(
                     checked   = isBottomNavVisible,
                     onCheckedChange = { settingsViewModel.setBottomNavVisible(it) }
                 )
-
-                AppearanceDivider()
-                AppearanceToggleRow(
-                    icon      = Icons.Default.Opacity,
-                    title     = "Blur Effect",
-                    subtitle  = "Blurred Top & Bottom Navbars (glassmorphism)",
-                    checked   = isBlurEnabled,
-                    onCheckedChange = { settingsViewModel.setBlurEnabled(it) }
-                )
-
-                if (isBlurEnabled) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 72.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Blur Tint Opacity",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${(blurOpacity * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Slider(
-                            value = blurOpacity,
-                            onValueChange = { settingsViewModel.setBlurOpacity(it) },
-                            valueRange = 0.1f..0.9f,
-                            colors = SliderDefaults.colors(
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                thumbColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Blur Intensity (Radius)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${blurRadius.toInt()} dp",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Slider(
-                            value = blurRadius,
-                            onValueChange = { settingsViewModel.setBlurRadius(it) },
-                            valueRange = 5f..50f,
-                            colors = SliderDefaults.colors(
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                thumbColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.height(16.dp))

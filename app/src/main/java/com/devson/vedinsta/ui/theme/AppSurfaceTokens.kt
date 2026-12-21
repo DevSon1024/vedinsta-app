@@ -30,7 +30,7 @@ fun resolveAppSurfaceTokens(scheme: ColorScheme): AppSurfaceTokens {
             pageBackground = scheme.surfaceContainer,
             cardContainer = scheme.surfaceContainerLowest,
             nestedContainer = scheme.surfaceContainer,
-            scrolledTopBar = scheme.surfaceContainerHigh,
+            scrolledTopBar = scheme.surfaceContainer,
             navChromeContainer = scheme.surfaceContainerLowest
         )
         isAmoled -> AppSurfaceTokens(
@@ -44,7 +44,7 @@ fun resolveAppSurfaceTokens(scheme: ColorScheme): AppSurfaceTokens {
             pageBackground = scheme.surface,
             cardContainer = scheme.surfaceContainerHigh,
             nestedContainer = scheme.surfaceContainerHighest,
-            scrolledTopBar = scheme.surfaceContainer,
+            scrolledTopBar = scheme.surface,
             navChromeContainer = scheme.surfaceContainerHigh
         )
     }

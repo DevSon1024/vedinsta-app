@@ -44,10 +44,6 @@ import com.devson.vedinsta.ui.*
 import com.devson.vedinsta.viewmodel.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -86,7 +82,6 @@ fun MainAppScreen(
     onThemeChanged: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    val hazeState = remember { HazeState() }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -111,10 +106,6 @@ fun MainAppScreen(
     val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val isSessionActive = authState is InstagramAuthState.LoggedIn
 
-    val isBlurEnabled by settingsViewModel.isBlurEnabled.collectAsStateWithLifecycle()
-    val blurOpacity by settingsViewModel.blurOpacity.collectAsStateWithLifecycle()
-    val rawBlurRadius by settingsViewModel.blurRadius.collectAsStateWithLifecycle()
-    val blurRadius = rawBlurRadius.coerceIn(0f, 20f)
     val isLegalNoticeAccepted by settingsViewModel.isLegalNoticeAccepted.collectAsStateWithLifecycle()
     val navBarTransparent by settingsViewModel.isNavBarTransparent.collectAsStateWithLifecycle()
     val isBottomNavVisible by settingsViewModel.isBottomNavVisible.collectAsStateWithLifecycle()
@@ -225,22 +216,7 @@ fun MainAppScreen(
                     },
                     showBackButton = currentRoute != Screen.MainPager.route,
                     onBackClick = { navController.popBackStack() },
-                    containerColor = if (isBlurEnabled) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.appSurfaces.pageBackground
-                    },
-                    modifier = if (isBlurEnabled) {
-                        Modifier.hazeChild(
-                            state = hazeState,
-                            style = HazeStyle(
-                                blurRadius = blurRadius.dp,
-                                tint = MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
-                            )
-                        )
-                    } else {
-                        Modifier
-                    },
+                    containerColor = MaterialTheme.appSurfaces.pageBackground,
                     actions = {
                         if (currentRoute == Screen.MainPager.route) {
                             if (currentMainPage == 0) {
@@ -304,10 +280,6 @@ fun MainAppScreen(
                     onPageSelected = { page ->
                         scope.launch { pagerState.animateScrollToPage(page) }
                     },
-                    isBlurEnabled = isBlurEnabled,
-                    hazeState = hazeState,
-                    blurRadius = blurRadius,
-                    blurOpacity = blurOpacity,
                     isNavBarTransparent = navBarTransparent
                 )
             }
@@ -383,7 +355,7 @@ fun MainAppScreen(
             currentRoute != Screen.WhatsAppStatusView.route
         val screenPadding = if (applyPadding) {
             PaddingValues(
-                top = if (isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
+                top = 0.dp,
                 bottom = paddingValues.calculateBottomPadding()
             )
         } else {
@@ -434,15 +406,8 @@ fun MainAppScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .let { modifier ->
-                        if (isBlurEnabled) {
-                            modifier.haze(hazeState)
-                        } else {
-                            modifier
-                        }
-                    }
                     .padding(
-                        top = if (applyPadding && !isBlurEnabled) paddingValues.calculateTopPadding() else 0.dp,
+                        top = if (applyPadding) paddingValues.calculateTopPadding() else 0.dp,
                         bottom = 0.dp
                     )
             ) {
@@ -1034,10 +999,6 @@ fun NotificationBadge(
 fun CapsuleNavigationBar(
     currentMainPage: Int,
     onPageSelected: (Int) -> Unit,
-    isBlurEnabled: Boolean,
-    hazeState: HazeState,
-    blurRadius: Float,
-    blurOpacity: Float,
     isNavBarTransparent: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1052,15 +1013,13 @@ fun CapsuleNavigationBar(
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = if (isBlurEnabled) {
-                MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = blurOpacity)
-            } else if (isNavBarTransparent) {
+            color = if (isNavBarTransparent) {
                 MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = 0.85f)
             } else {
                 MaterialTheme.appSurfaces.navChromeContainer
             },
             tonalElevation = 0.dp,
-            shadowElevation = if (isNavBarTransparent || isBlurEnabled) 0.dp else 6.dp,
+            shadowElevation = if (isNavBarTransparent) 0.dp else 6.dp,
             border = BorderStroke(
                 1.dp,
                 if (isNavBarTransparent) {
@@ -1073,20 +1032,6 @@ fun CapsuleNavigationBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .clip(RoundedCornerShape(32.dp))
-                .let { mod ->
-                    if (isBlurEnabled) {
-                        mod.hazeChild(
-                            state = hazeState,
-                            shape = RoundedCornerShape(32.dp),
-                            style = HazeStyle(
-                                blurRadius = blurRadius.dp,
-                                tint = MaterialTheme.colorScheme.surface.copy(alpha = blurOpacity)
-                            )
-                        )
-                    } else {
-                        mod
-                    }
-                }
         ) {
             Row(
                 modifier = Modifier
