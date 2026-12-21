@@ -370,8 +370,16 @@ fun MainAppScreen(
     ) { paddingValues ->
         val applyPadding = currentRoute != Screen.PostView.route &&
             currentRoute != Screen.Login.route &&
+            currentRoute != Screen.Settings.route &&
+            currentRoute != Screen.About.route &&
+            currentRoute != Screen.PrivacyPolicy.route &&
+            currentRoute != Screen.SecurityLimits.route &&
             currentRoute != Screen.Appearance.route &&
             currentRoute != Screen.DownloaderDetails.route &&
+            currentRoute != Screen.AdvancedSettings.route &&
+            currentRoute != Screen.StorageSettings.route &&
+            currentRoute != Screen.EngineSettings.route &&
+            currentRoute != Screen.DownloadMediaSettings.route &&
             currentRoute != Screen.WhatsAppStatusView.route
         val screenPadding = if (applyPadding) {
             PaddingValues(

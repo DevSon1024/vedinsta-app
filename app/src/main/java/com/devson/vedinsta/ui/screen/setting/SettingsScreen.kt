@@ -105,7 +105,22 @@ fun SettingsScreen(
                 username = loggedInUsername
             )
 
-            // 1. Core Group
+            // 1. Appearance Group
+            ExpressiveSettingsGroup(title = "Appearance") {
+                item { shape ->
+                    ExpressiveSettingsRow(
+                        title = "Appearance & Themes",
+                        subtitle = "Dynamic color, palettes, AMOLED & blur effects",
+                        icon = Icons.Default.Palette,
+                        shape = shape,
+                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = onNavigateToAppearance
+                    )
+                }
+            }
+
+            // 2. Core Group
             ExpressiveSettingsGroup(title = "Core") {
                 item { shape ->
                     ExpressiveSettingsRow(
@@ -131,7 +146,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Engine & Performance Group (always enabled)
+            // 3. Engine & Performance Group (always enabled)
             ExpressiveSettingsGroup(title = "Engine & Performance") {
                 item { shape ->
                     val engineBadge = when {
@@ -144,8 +159,8 @@ fun SettingsScreen(
                         else -> "Built-in"
                     }
                     ExpressiveSettingsRow(
-                        title = "Extractor Engine & Diagnostics",
-                        subtitle = "Dynamic .dex updates, C++17 native engine & live testing lab",
+                        title = "Engine & Diagnostics",
+                        subtitle = "C++17 native engine updates & live testing lab",
                         icon = Icons.Default.Build,
                         shape = shape,
                         iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -153,21 +168,6 @@ fun SettingsScreen(
                         badgeText = engineBadge,
                         enabled = true,
                         onClick = onNavigateToEngineSettings
-                    )
-                }
-            }
-
-            // 3. Appearance Group
-            ExpressiveSettingsGroup(title = "Appearance") {
-                item { shape ->
-                    ExpressiveSettingsRow(
-                        title = "Appearance & Themes",
-                        subtitle = "Dynamic color, palettes, AMOLED & blur effects",
-                        icon = Icons.Default.Palette,
-                        shape = shape,
-                        iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        iconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = onNavigateToAppearance
                     )
                 }
             }
