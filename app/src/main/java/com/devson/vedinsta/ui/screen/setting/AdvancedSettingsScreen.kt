@@ -28,6 +28,7 @@ fun AdvancedSettingsScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val tokens = rememberSettingsSurfaceTokens()
 
     var userAgent by remember { mutableStateOf(settingsViewModel.customUserAgent) }
     var igAppId by remember { mutableStateOf(settingsViewModel.customIgAppId) }
@@ -111,10 +112,8 @@ fun AdvancedSettingsScreen(
                 }
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -197,10 +196,8 @@ fun AdvancedSettingsScreen(
                 modifier = Modifier.padding(vertical = 8.dp)
             )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -253,10 +250,8 @@ fun AdvancedSettingsScreen(
                 modifier = Modifier.padding(vertical = 8.dp)
             )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -306,14 +301,6 @@ fun AdvancedSettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
-
-            OutlinedButton(
-                onClick = onResetAction,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Reset to Defaults", fontWeight = FontWeight.Bold)
-            }
         }
     }
 

@@ -93,10 +93,9 @@ fun SecurityLimitsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            val tokens = rememberSettingsSurfaceTokens()
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
                     modifier = Modifier
@@ -140,10 +139,8 @@ fun SecurityLimitsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
                     modifier = Modifier

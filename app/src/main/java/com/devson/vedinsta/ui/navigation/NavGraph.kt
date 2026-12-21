@@ -193,6 +193,7 @@ fun MainAppScreen(
                 currentRoute != Screen.Login.route &&
                 currentRoute != Screen.Settings.route &&
                 currentRoute != Screen.About.route &&
+                currentRoute != Screen.PrivacyPolicy.route &&
                 currentRoute != Screen.SecurityLimits.route &&
                 currentRoute != Screen.Appearance.route &&
                 currentRoute != Screen.DownloaderDetails.route &&

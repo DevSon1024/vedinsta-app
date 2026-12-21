@@ -51,10 +51,10 @@ fun NosvedPlayerTheme(
             surface = Color.Black,
             surfaceVariant = Color.Black,
             surfaceContainerLowest = Color.Black,
-            surfaceContainerLow = Color.Black,
-            surfaceContainer = Color(0xFF0A0A0A),
-            surfaceContainerHigh = Color(0xFF111111),
-            surfaceContainerHighest = Color(0xFF181818)
+            surfaceContainerLow = Color(0xFF0E0E0E),
+            surfaceContainer = Color(0xFF161616),
+            surfaceContainerHigh = Color(0xFF1F1F1F),
+            surfaceContainerHighest = Color(0xFF282828)
         )
     } else {
         baseColorScheme

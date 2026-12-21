@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.devson.vedinsta.ui.VedInstaTopAppBar
 import com.devson.vedinsta.viewmodel.SettingsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,17 +47,12 @@ fun EngineSettingsScreen(
     val isDryRunTesting by settingsViewModel.isDryRunTesting.collectAsStateWithLifecycle()
     val dryRunResult by settingsViewModel.dryRunResult.collectAsStateWithLifecycle()
 
+    val tokens = rememberSettingsSurfaceTokens()
     var dryRunUrl by remember { mutableStateOf("") }
 
-    Scaffold(
-        topBar = {
-            VedInstaTopAppBar(
-                title = "Extractor Engine & Diagnostics",
-                showBackButton = true,
-                onBackClick = onNavigateBack
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
+    ExpressiveSettingsScaffold(
+        title = "Extractor Engine & Diagnostics",
+        onBackClick = onNavigateBack
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -90,13 +84,11 @@ fun EngineSettingsScreen(
                 else -> MaterialTheme.colorScheme.onSecondaryContainer
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -224,13 +216,11 @@ fun EngineSettingsScreen(
             }
 
             // 2. Update Controls Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -305,13 +295,11 @@ fun EngineSettingsScreen(
             }
 
             // 3. Engine Testing Area: Automated Self-Test Suite
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -355,8 +343,8 @@ fun EngineSettingsScreen(
                     selfTestResults.forEach { check ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.nestedContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -398,13 +386,11 @@ fun EngineSettingsScreen(
             }
 
             // 4. Live URL Dry-Run Tester
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ExpressiveSettingsCard(
+                containerColor = tokens.cardContainer
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
@@ -452,8 +438,8 @@ fun EngineSettingsScreen(
                     dryRunResult?.let { res ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface
+                            shape = RoundedCornerShape(14.dp),
+                            color = tokens.nestedContainer
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),

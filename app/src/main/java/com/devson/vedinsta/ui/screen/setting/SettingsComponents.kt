@@ -11,18 +11,61 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/**
+ * Centralized Google Apps / Play Store style Material 3 Expressive surface hierarchy tokens.
+ */
+@Immutable
+data class SettingsSurfaceTokens(
+    val pageBackground: Color,
+    val cardContainer: Color,
+    val nestedContainer: Color,
+    val scrolledTopBar: Color
+)
+
+@Composable
+fun rememberSettingsSurfaceTokens(): SettingsSurfaceTokens {
+    val colorScheme = MaterialTheme.colorScheme
+    return remember(colorScheme) {
+        val isLight = colorScheme.surface.luminance() > 0.5f
+        val isAmoled = !isLight && colorScheme.background == Color.Black
+        when {
+            isLight -> SettingsSurfaceTokens(
+                pageBackground = colorScheme.surfaceContainer,
+                cardContainer = colorScheme.surfaceContainerLowest,
+                nestedContainer = colorScheme.surfaceContainer,
+                scrolledTopBar = colorScheme.surfaceContainerHigh
+            )
+            isAmoled -> SettingsSurfaceTokens(
+                pageBackground = Color.Black,
+                cardContainer = colorScheme.surfaceContainerLow,
+                nestedContainer = colorScheme.surfaceContainer,
+                scrolledTopBar = Color.Black
+            )
+            else -> SettingsSurfaceTokens(
+                pageBackground = colorScheme.surface,
+                cardContainer = colorScheme.surfaceContainerHigh,
+                nestedContainer = colorScheme.surfaceContainerHighest,
+                scrolledTopBar = colorScheme.surfaceContainer
+            )
+        }
+    }
+}
 
 /**
  * Computes the Material 3 Expressive segmented corner shape for an item at [index] in a group of [count].
@@ -64,9 +107,9 @@ fun ExpressiveSettingsScaffold(
     showBackButton: Boolean = true,
     onBackClick: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    containerColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable (PaddingValues) -> Unit
 ) {
+    val tokens = rememberSettingsSurfaceTokens()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
@@ -93,16 +136,35 @@ fun ExpressiveSettingsScaffold(
                 },
                 actions = actions,
                 scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.largeTopAppBarColors(
-                    containerColor = containerColor,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = tokens.pageBackground,
+                    scrolledContainerColor = tokens.scrolledTopBar
                 )
             )
         },
-        containerColor = containerColor,
+        containerColor = tokens.pageBackground,
         contentWindowInsets = WindowInsets.systemBars,
         content = content
     )
+}
+
+/**
+ * Reusable Material 3 Expressive card with 24.dp corners and unified [SettingsSurfaceTokens.cardContainer].
+ */
+@Composable
+fun ExpressiveSettingsCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(24.dp),
+    containerColor: Color = rememberSettingsSurfaceTokens().cardContainer,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = containerColor
+    ) {
+        Column(content = content)
+    }
 }
 
 /**
@@ -118,10 +180,10 @@ fun ExpressiveSettingsGroup(
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val count = scope.items.size
@@ -145,14 +207,15 @@ fun ExpressiveSettingsRow(
     iconContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     iconColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     badgeText: String? = null,
-    badgeContainerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    badgeContentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    badgeContainerColor: Color = rememberSettingsSurfaceTokens().nestedContainer,
+    badgeContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true,
     showChevron: Boolean = true,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val tokens = rememberSettingsSurfaceTokens()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -166,7 +229,7 @@ fun ExpressiveSettingsRow(
                 }
             ),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = tokens.cardContainer
     ) {
         Row(
             modifier = Modifier
@@ -293,6 +356,7 @@ fun <T> ExpressiveSingleChoiceDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val tokens = rememberSettingsSurfaceTokens()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -324,7 +388,7 @@ fun <T> ExpressiveSingleChoiceDialog(
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            tokens.nestedContainer
                         }
                     ) {
                         Row(
@@ -362,7 +426,7 @@ fun <T> ExpressiveSingleChoiceDialog(
                 Text("Close", fontWeight = FontWeight.Bold)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = tokens.cardContainer,
         shape = RoundedCornerShape(24.dp)
     )
 }

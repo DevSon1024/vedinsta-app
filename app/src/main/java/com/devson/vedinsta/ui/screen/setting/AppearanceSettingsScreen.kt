@@ -52,7 +52,7 @@ fun AppearanceSettingsScreen(
     val isEffectivelyDark = isDark ?: isSystemInDarkTheme()
 
     ExpressiveSettingsScaffold(
-        title = "Display Settings",
+        title = "Appearance & Themes",
         onBackClick = onNavigateBack
     ) { paddingValues ->
         Column(
@@ -118,8 +118,16 @@ fun AppearanceSettingsScreen(
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    containerColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        rememberSettingsSurfaceTokens().nestedContainer
+                                    },
+                                    contentColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
@@ -341,14 +349,14 @@ private fun PaletteCard(
         label         = "paletteBorderColor"
     )
 
+    val tokens = rememberSettingsSurfaceTokens()
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .border(borderWidth, borderColor, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .border(borderWidth, borderColor, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
-        shape          = RoundedCornerShape(14.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = if (isSelected) 4.dp else 1.dp
+        shape          = RoundedCornerShape(18.dp),
+        color          = tokens.cardContainer
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -432,11 +440,9 @@ private fun ColorPreviewStrip() {
         MaterialTheme.colorScheme.outline,
     )
 
-    Surface(
-        modifier       = Modifier.fillMaxWidth(),
-        shape          = RoundedCornerShape(16.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -482,14 +488,11 @@ private fun AppearanceSectionLabel(label: String) {
 
 @Composable
 private fun AppearanceCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier       = Modifier.fillMaxWidth(),
-        shape          = RoundedCornerShape(16.dp),
-        color          = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp
-    ) {
-        Column(content = content)
-    }
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer,
+        content = content
+    )
 }
 
 @Composable

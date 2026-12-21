@@ -378,24 +378,9 @@ private fun SettingsSessionHeroCard(
     isLoggedIn: Boolean,
     username: String?
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isLoggedIn) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        ),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isLoggedIn) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            }
-        )
+    val tokens = rememberSettingsSurfaceTokens()
+    ExpressiveSettingsCard(
+        containerColor = tokens.cardContainer
     ) {
         Row(
             modifier = Modifier
@@ -410,7 +395,7 @@ private fun SettingsSessionHeroCard(
                         color = if (isLoggedIn) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            tokens.nestedContainer
                         },
                         shape = CircleShape
                     ),
