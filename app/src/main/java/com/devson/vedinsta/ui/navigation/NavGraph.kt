@@ -1013,20 +1013,12 @@ fun CapsuleNavigationBar(
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = if (isNavBarTransparent) {
-                MaterialTheme.appSurfaces.navChromeContainer.copy(alpha = 0.85f)
-            } else {
-                MaterialTheme.appSurfaces.navChromeContainer
-            },
+            color = MaterialTheme.appSurfaces.navChromeContainer,
             tonalElevation = 0.dp,
-            shadowElevation = if (isNavBarTransparent) 0.dp else 6.dp,
+            shadowElevation = 6.dp,
             border = BorderStroke(
                 1.dp,
-                if (isNavBarTransparent) {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                }
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
