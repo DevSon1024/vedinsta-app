@@ -9,6 +9,10 @@ import com.devson.vedinsta.core.contract.UnifiedMediaItem
 import com.devson.vedinsta.core.contract.UnifiedPostResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -33,16 +37,37 @@ class InstagramPlatformExtractor(
         private const val DEFAULT_APP_ID = "936619743392459"
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
         private val SCRIPT_SJS_REGEX = Regex("""<script[^>]*data-sjs[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
         private val APP_JSON_REGEX = Regex("""<script[^>]*type="application/json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+
+        private val publicCookieJar = object : CookieJar {
+            private val store = HashMap<String, List<Cookie>>()
+
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                if (url.host.contains("instagram.com")) {
+                    val existing = store[url.host]?.associateBy { it.name }?.toMutableMap() ?: mutableMapOf()
+                    cookies.forEach { existing[it.name] = it }
+                    store[url.host] = existing.values.toList()
+                }
+            }
+
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                return if (url.host.contains("instagram.com")) {
+                    store[url.host] ?: emptyList()
+                } else {
+                    emptyList()
+                }
+            }
+        }
 
         private val defaultClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
                 .writeTimeout(20, TimeUnit.SECONDS)
+                .cookieJar(publicCookieJar)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()
@@ -192,8 +217,11 @@ class InstagramPlatformExtractor(
                 .get()
                 .header("User-Agent", resolvedUa)
                 .header("Cookie", cookieHeader)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
                 .build()
 
             client.newCall(pageRequest).execute().use { response ->
@@ -240,8 +268,11 @@ class InstagramPlatformExtractor(
             .url(pageUrl)
             .get()
             .header("User-Agent", DEFAULT_UA)
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Sec-Fetch-Dest", "document")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -296,6 +327,9 @@ class InstagramPlatformExtractor(
                 ?: Jsoup.parse(html).select("meta[property=og:image]").attr("content").takeIf { it.isNotEmpty() }
 
             if (videoUrl.isNullOrEmpty() && imageUrl.isNullOrEmpty()) {
+                // Fallback to public GraphQL and legacy endpoints before reporting gating/unavailable
+                tryPublicGraphQlOrLegacy(sourceUrl, pageUrl, shortcode)?.let { return it }
+
                 val gatingReason = checkOembedGatingReason(shortcode)
                 if (gatingReason != null) {
                     throw ExtractionException.AuthRequired(
@@ -535,6 +569,103 @@ class InstagramPlatformExtractor(
             .firstOrNull { it.startsWith("$name=") }
             ?.substringAfter('=')
             .orEmpty()
+    }
+
+    private fun tryPublicGraphQlOrLegacy(
+        sourceUrl: String,
+        resolvedUrl: String,
+        shortcode: String
+    ): UnifiedPostResult? {
+        try {
+            val baseUrl = HttpUrl.Builder().scheme("https").host("www.instagram.com").build()
+            if (publicCookieJar.loadForRequest(baseUrl).none { it.name == "csrftoken" }) {
+                val warmReq = Request.Builder()
+                    .url("https://www.instagram.com/")
+                    .get()
+                    .header("User-Agent", DEFAULT_UA)
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .header("Sec-Fetch-Dest", "document")
+                    .header("Sec-Fetch-Mode", "navigate")
+                    .header("Sec-Fetch-Site", "none")
+                    .build()
+                runCatching { client.newCall(warmReq).execute().use { it.body?.string() } }
+            }
+            val csrf = publicCookieJar.loadForRequest(baseUrl).firstOrNull { it.name == "csrftoken" }?.value.orEmpty()
+            val variables = JSONObject().apply {
+                put("shortcode", shortcode)
+                put("__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider", false)
+            }.toString()
+            val formBody = FormBody.Builder()
+                .add("doc_id", "29632631486333815")
+                .add("variables", variables)
+                .add("server_timestamps", "true")
+                .build()
+            val gqlReq = Request.Builder()
+                .url("https://www.instagram.com/graphql/query")
+                .post(formBody)
+                .header("User-Agent", DEFAULT_UA)
+                .header("X-CSRFToken", csrf)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .header("Referer", resolvedUrl)
+                .build()
+            client.newCall(gqlReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    if (body.startsWith("{")) {
+                        parseEmbeddedScript(body, sourceUrl, resolvedUrl, shortcode)?.let {
+                            if (it.media.isNotEmpty()) return it
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            bridge.log(TAG, "Public GraphQL fallback failed: ${e.message}")
+        }
+
+        try {
+            val legacyReq = Request.Builder()
+                .url("https://www.instagram.com/p/$shortcode/?__a=1&__d=dis")
+                .get()
+                .header("User-Agent", DEFAULT_UA)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .build()
+            client.newCall(legacyReq).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    if (body.startsWith("{")) {
+                        val root = JSONObject(body)
+                        val items = root.optJSONArray("items")
+                        val item = items?.optJSONObject(0)
+                        if (item != null) {
+                            val mediaItems = parseApiItemMedia(item)
+                            if (mediaItems.isNotEmpty()) {
+                                return UnifiedPostResult(
+                                    platform = MediaPlatform.INSTAGRAM,
+                                    sourceUrl = sourceUrl,
+                                    resolvedUrl = resolvedUrl,
+                                    postId = shortcode,
+                                    author = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown",
+                                    caption = item.optJSONObject("caption")?.optString("text", "").orEmpty(),
+                                    media = mediaItems,
+                                    requiresAuth = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            bridge.log(TAG, "Legacy ?__a=1 fallback failed: ${e.message}")
+        }
+        return null
     }
 
     private fun checkOembedGatingReason(shortcode: String): String? {
