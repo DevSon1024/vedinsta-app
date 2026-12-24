@@ -45,7 +45,8 @@ class DownloadService : Service() {
         val username: String?,
         val caption: String?,
         val totalImages: Int,
-        val hasVideo: Boolean
+        val hasVideo: Boolean,
+        val notificationRecordId: Long = -1L
     )
 
     // Unlimited channel acts as a memory queue for sequential downloads
@@ -61,6 +62,7 @@ class DownloadService : Service() {
         const val EXTRA_CAPTION = "caption"
         const val EXTRA_TOTAL_IMAGES = "total_images"
         const val EXTRA_HAS_VIDEO = "has_video"
+        const val EXTRA_NOTIFICATION_RECORD_ID = "notification_record_id"
 
         const val EXTRA_DOWNLOAD_URLS_LIST = "download_urls_list"
         const val EXTRA_FILE_PATHS_LIST = "file_paths_list"
@@ -114,7 +116,8 @@ class DownloadService : Service() {
                                 username = request.username,
                                 caption = request.caption,
                                 totalImages = request.totalImages,
-                                hasVideo = request.hasVideo
+                                hasVideo = request.hasVideo,
+                                notificationRecordId = request.notificationRecordId
                             )
                         } finally {
                             val remaining = activeTasks.decrementAndGet()
@@ -159,6 +162,7 @@ class DownloadService : Service() {
                 val postUrl = it.getStringExtra(EXTRA_POST_URL)
                 val username = it.getStringExtra(EXTRA_USERNAME)
                 val caption = it.getStringExtra(EXTRA_CAPTION)
+                val notificationRecordId = it.getLongExtra(EXTRA_NOTIFICATION_RECORD_ID, -1L)
 
                 val isBatch = postId != null && totalImages > 1
                 val targetPostId = postId ?: fileNames.firstOrNull() ?: "batch_${System.currentTimeMillis()}"
@@ -176,9 +180,9 @@ class DownloadService : Service() {
                 if (isBatch) {
                     batchProgressMap.putIfAbsent(postId, Pair(AtomicInteger(0), AtomicInteger(0)))
                     batchCompletedFilesMap.putIfAbsent(postId, CopyOnWriteArrayList())
-                    updateProgressInDb(postId, username, "0/$totalImages", postUrl)
+                    updateProgressInDb(postId, username, "0/$totalImages", postUrl, notificationRecordId)
                 } else {
-                    updateProgressInDb(postId ?: fileNames.firstOrNull(), username, "0%", postUrl)
+                    updateProgressInDb(postId ?: fileNames.firstOrNull(), username, "0%", postUrl, notificationRecordId)
                 }
 
                 val currentTaskCount = activeTasks.addAndGet(size)
@@ -241,7 +245,8 @@ class DownloadService : Service() {
                                 username = username,
                                 caption = caption,
                                 totalImages = totalImages,
-                                hasVideo = hasVideo
+                                hasVideo = hasVideo,
+                                notificationRecordId = notificationRecordId
                             )
                         )
                     }
@@ -257,6 +262,7 @@ class DownloadService : Service() {
                 val caption = it.getStringExtra(EXTRA_CAPTION)
                 val totalImages = it.getIntExtra(EXTRA_TOTAL_IMAGES, 1)
                 val hasVideo = it.getBooleanExtra(EXTRA_HAS_VIDEO, false)
+                val notificationRecordId = it.getLongExtra(EXTRA_NOTIFICATION_RECORD_ID, -1L)
 
                 if (url != null && filePath != null && fileName != null) {
                     val isBatch = postId != null && totalImages > 1
@@ -278,9 +284,9 @@ class DownloadService : Service() {
                     if (isBatch) {
                         batchProgressMap.putIfAbsent(postId, Pair(AtomicInteger(0), AtomicInteger(0)))
                         batchCompletedFilesMap.putIfAbsent(postId, CopyOnWriteArrayList())
-                        updateProgressInDb(postId, username, "0/$totalImages", postUrl)
+                        updateProgressInDb(postId, username, "0/$totalImages", postUrl, notificationRecordId)
                     } else {
-                        updateProgressInDb(postId ?: fileName, username, "0%", postUrl)
+                        updateProgressInDb(postId ?: fileName, username, "0%", postUrl, notificationRecordId)
                     }
 
                     if (isFirstTask) {
@@ -332,7 +338,8 @@ class DownloadService : Service() {
                                 username = username,
                                 caption = caption,
                                 totalImages = totalImages,
-                                hasVideo = hasVideo
+                                hasVideo = hasVideo,
+                                notificationRecordId = notificationRecordId
                             )
                         )
                     }
@@ -368,7 +375,8 @@ class DownloadService : Service() {
         username: String?,
         caption: String?,
         totalImages: Int,
-        hasVideo: Boolean
+        hasVideo: Boolean,
+        notificationRecordId: Long = -1L
     ) {
         var downloadSuccess = false
         var fileToClean: File? = null
@@ -421,7 +429,7 @@ class DownloadService : Service() {
                                 val now = System.currentTimeMillis()
                                 if (now - lastUpdateTime >= 500) {
                                     val progress = (currentTotalBytesRead * 100 / contentLength).toInt()
-                                    updateProgressInDb(postId ?: fileName, username, "$progress%", postUrl)
+                                    updateProgressInDb(postId ?: fileName, username, "$progress%", postUrl, notificationRecordId)
                                     notificationManager.showSingleDownloadProgress(NOTIFICATION_ID_DOWNLOAD_SERVICE, postId ?: fileName, progress)
                                     lastUpdateTime = now
                                 }
@@ -451,7 +459,7 @@ class DownloadService : Service() {
                 )
             }
 
-            handleDownloadSuccess(postId, totalImages, username, fileName, notificationId, filePath, postUrl)
+            handleDownloadSuccess(postId, totalImages, username, fileName, notificationId, filePath, postUrl, notificationRecordId)
 
         } catch (e: Exception) {
             if (e is CancellationException) {
@@ -465,6 +473,24 @@ class DownloadService : Service() {
                             } catch (ex: Exception) {
                                 Log.e(TAG, "Failed to delete incomplete file on cancel", ex)
                             }
+                        }
+                    }
+                }
+                if (notificationRecordId > 0L) {
+                    withContext(NonCancellable) {
+                        try {
+                            com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                                .notificationDao()
+                                .updateLifecycleStatus(
+                                    id = notificationRecordId,
+                                    status = com.devson.vedinsta.database.NotificationStatus.CANCELLED,
+                                    type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                    title = "Download Cancelled",
+                                    message = "Link saved. Tap Retry anytime to resume.",
+                                    errorDetail = "Cancelled by user or system"
+                                )
+                        } catch (ex: Exception) {
+                            Log.e(TAG, "Failed to mark notification cancelled", ex)
                         }
                     }
                 }
@@ -483,7 +509,7 @@ class DownloadService : Service() {
                     }
                 }
             }
-            handleDownloadFailure(postId, postUrl, totalImages, username, fileName, e.message ?: "Unknown error", notificationId)
+            handleDownloadFailure(postId, postUrl, totalImages, username, fileName, e.message ?: "Unknown error", notificationId, notificationRecordId)
         }
     }
 
@@ -494,7 +520,8 @@ class DownloadService : Service() {
         fileName: String,
         notificationId: Int,
         filePath: String,
-        postUrl: String? = null
+        postUrl: String? = null,
+        notificationRecordId: Long = -1L
     ) {
         val quotaManager = DownloadQuotaManager(applicationContext)
         quotaManager.recordDownload()
@@ -539,20 +566,34 @@ class DownloadService : Service() {
                                     else if (!postId.startsWith("batch_") && !postId.startsWith("single_") && !postId.contains(" ") && !postId.contains("/")) "https://www.instagram.com/p/$postId/"
                                     else null
 
-                                notificationManager.addCustomNotification(
-                                    title = title,
-                                    message = msg,
-                                    type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
-                                    priority = com.devson.vedinsta.database.NotificationPriority.NORMAL,
-                                    postId = postId,
-                                    postUrl = pUrl,
-                                    thumbnailPath = thumb
-                                )
+                                if (notificationRecordId > 0L) {
+                                    db.notificationDao().updateLifecycleStatus(
+                                        id = notificationRecordId,
+                                        status = com.devson.vedinsta.database.NotificationStatus.COMPLETED,
+                                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
+                                        title = title,
+                                        message = msg,
+                                        thumbnailPath = safeThumb.ifEmpty { thumb },
+                                        postId = postId
+                                    )
+                                } else {
+                                    notificationManager.addCustomNotification(
+                                        title = title,
+                                        message = msg,
+                                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
+                                        priority = com.devson.vedinsta.database.NotificationPriority.NORMAL,
+                                        postId = postId,
+                                        postUrl = pUrl,
+                                        thumbnailPath = thumb
+                                    )
+                                }
                             } catch (e: Exception) {
                                 Log.e(TAG, "Failed to insert success batch notification in DB", e)
                             }
-                            delay(500)
-                            notificationManager.removeProgressFromDb(postId)
+                            if (notificationRecordId <= 0L) {
+                                delay(500)
+                                notificationManager.removeProgressFromDb(postId)
+                            }
                         }
                     }
 
@@ -565,17 +606,19 @@ class DownloadService : Service() {
                         completedFiles = finished,
                         totalFiles = totalImages
                     )
-                    updateProgressInDb(postId, username, "$finished/$totalImages", postUrl)
+                    updateProgressInDb(postId, username, "$finished/$totalImages", postUrl, notificationRecordId)
                 }
             }
         } else {
             val isVideo = filePath.endsWith(".mp4", ignoreCase = true) || filePath.endsWith(".mov", ignoreCase = true) || filePath.endsWith(".avi", ignoreCase = true)
             val mediaTypeWord = if (isVideo) "reel" else "post"
-            val title = "Download Completed"
+            val title = "Download Complete"
             val msg = "Saved $mediaTypeWord from @$displayUsername"
             val postNotificationId = (postId ?: fileName).hashCode()
 
-            updateProgressInDb(postId ?: fileName, username, "100%", postUrl)
+            if (notificationRecordId <= 0L) {
+                updateProgressInDb(postId ?: fileName, username, "100%", postUrl)
+            }
             notificationManager.cancelDownloadNotification(postNotificationId)
             notificationManager.showDownloadCompleted(notificationId = postNotificationId, title = title, message = msg)
 
@@ -592,20 +635,35 @@ class DownloadService : Service() {
                             else if (!targetKey.startsWith("batch_") && !targetKey.startsWith("single_") && !targetKey.contains(" ") && !targetKey.contains("/")) "https://www.instagram.com/p/$targetKey/"
                             else null
 
-                        notificationManager.addCustomNotification(
-                            title = title,
-                            message = msg,
-                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
-                            priority = com.devson.vedinsta.database.NotificationPriority.NORMAL,
-                            postId = targetKey,
-                            postUrl = pUrl,
-                            thumbnailPath = com.devson.vedinsta.ui.ThumbnailHelper.getSafeThumbnailPath(applicationContext, filePath)
-                        )
+                        val safeThumb = com.devson.vedinsta.ui.ThumbnailHelper.getSafeThumbnailPath(applicationContext, filePath)
+                        if (notificationRecordId > 0L) {
+                            db.notificationDao().updateLifecycleStatus(
+                                id = notificationRecordId,
+                                status = com.devson.vedinsta.database.NotificationStatus.COMPLETED,
+                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
+                                title = title,
+                                message = msg,
+                                thumbnailPath = safeThumb,
+                                postId = targetKey
+                            )
+                        } else {
+                            notificationManager.addCustomNotification(
+                                title = title,
+                                message = msg,
+                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_COMPLETED,
+                                priority = com.devson.vedinsta.database.NotificationPriority.NORMAL,
+                                postId = targetKey,
+                                postUrl = pUrl,
+                                thumbnailPath = safeThumb
+                            )
+                        }
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to insert success single notification in DB", e)
                     }
-                    delay(500)
-                    notificationManager.removeProgressFromDb(postId ?: fileName)
+                    if (notificationRecordId <= 0L) {
+                        delay(500)
+                        notificationManager.removeProgressFromDb(postId ?: fileName)
+                    }
                 }
             }
             activeNotificationIds.remove(postNotificationId)
@@ -619,7 +677,8 @@ class DownloadService : Service() {
         username: String?,
         fileName: String,
         errorMessage: String,
-        notificationId: Int
+        notificationId: Int,
+        notificationRecordId: Long = -1L
     ) {
         val displayUsername = username ?: "unknown"
         val postNotificationId = if (postId != null && totalImages > 1) postId.hashCode() else (postId ?: fileName).hashCode()
@@ -678,19 +737,35 @@ class DownloadService : Service() {
                                         else if (!postId.startsWith("batch_") && !postId.startsWith("single_") && !postId.contains(" ") && !postId.contains("/")) "https://www.instagram.com/p/$postId/"
                                         else null
 
-                                    notificationManager.addCustomNotification(
-                                        title = title,
-                                        message = msg,
-                                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                                        priority = com.devson.vedinsta.database.NotificationPriority.HIGH,
-                                        postId = postId,
-                                        postUrl = resolvedUrl
-                                    )
+                                    if (notificationRecordId > 0L) {
+                                        com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                                            .notificationDao()
+                                            .updateLifecycleStatus(
+                                                id = notificationRecordId,
+                                                status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                                title = title,
+                                                message = msg,
+                                                errorDetail = errorMessage,
+                                                postId = postId
+                                            )
+                                    } else {
+                                        notificationManager.addCustomNotification(
+                                            title = title,
+                                            message = msg,
+                                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                            priority = com.devson.vedinsta.database.NotificationPriority.HIGH,
+                                            postId = postId,
+                                            postUrl = resolvedUrl
+                                        )
+                                    }
                                 } catch (e: Exception) {
                                     Log.e(TAG, "Failed to insert batch error notification in DB", e)
                                 }
-                                delay(500)
-                                notificationManager.removeProgressFromDb(postId)
+                                if (notificationRecordId <= 0L) {
+                                    delay(500)
+                                    notificationManager.removeProgressFromDb(postId)
+                                }
                             }
                         }
                     }
@@ -703,7 +778,7 @@ class DownloadService : Service() {
                         completedFiles = finished,
                         totalFiles = totalImages
                     )
-                    updateProgressInDb(postId, username, "$finished/$totalImages", postUrl)
+                    updateProgressInDb(postId, username, "$finished/$totalImages", postUrl, notificationRecordId)
                 }
             }
         } else {
@@ -726,19 +801,35 @@ class DownloadService : Service() {
                             else if (!targetKey.startsWith("batch_") && !targetKey.startsWith("single_") && !targetKey.contains(" ") && !targetKey.contains("/")) "https://www.instagram.com/p/$targetKey/"
                             else null
 
-                        notificationManager.addCustomNotification(
-                            title = title,
-                            message = msg,
-                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                            priority = com.devson.vedinsta.database.NotificationPriority.HIGH,
-                            postId = targetKey,
-                            postUrl = resolvedUrl
-                        )
+                        if (notificationRecordId > 0L) {
+                            com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                                .notificationDao()
+                                .updateLifecycleStatus(
+                                    id = notificationRecordId,
+                                    status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                                    type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                    title = title,
+                                    message = msg,
+                                    errorDetail = errorMessage,
+                                    postId = targetKey
+                                )
+                        } else {
+                            notificationManager.addCustomNotification(
+                                title = title,
+                                message = msg,
+                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                priority = com.devson.vedinsta.database.NotificationPriority.HIGH,
+                                postId = targetKey,
+                                postUrl = resolvedUrl
+                            )
+                        }
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to insert single error notification in DB", e)
                     }
-                    delay(500)
-                    notificationManager.removeProgressFromDb(postId ?: fileName)
+                    if (notificationRecordId <= 0L) {
+                        delay(500)
+                        notificationManager.removeProgressFromDb(postId ?: fileName)
+                    }
                 }
             }
             activeNotificationIds.remove(postNotificationId)
@@ -847,10 +938,34 @@ class DownloadService : Service() {
         }
     }
 
-    private fun updateProgressInDb(postId: String?, username: String?, progressText: String, postUrl: String? = null) {
-        if (postId == null) return
+    private fun updateProgressInDb(
+        postId: String?,
+        username: String?,
+        progressText: String,
+        postUrl: String? = null,
+        notificationRecordId: Long = -1L
+    ) {
+        if (postId == null && notificationRecordId <= 0L) return
         serviceScope.launch {
-            notificationManager.updateProgressInDb(postId, username, progressText, postUrl)
+            if (notificationRecordId > 0L) {
+                try {
+                    val title = if (!username.isNullOrBlank()) "Downloading from @$username" else "Downloading media..."
+                    com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                        .notificationDao()
+                        .updateLifecycleStatus(
+                            id = notificationRecordId,
+                            status = com.devson.vedinsta.database.NotificationStatus.DOWNLOADING,
+                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
+                            title = title,
+                            message = progressText,
+                            postId = postId
+                        )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error updating notification record progress in DB", e)
+                }
+            } else {
+                notificationManager.updateProgressInDb(postId, username, progressText, postUrl)
+            }
         }
     }
 

@@ -84,6 +84,9 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
     private val _extractionState = MutableStateFlow<ExtractionState>(ExtractionState.Idle)
     val extractionState: StateFlow<ExtractionState> = _extractionState.asStateFlow()
 
+    private var activeNotificationRecordId: Long = -1L
+    private val notificationDao = com.devson.vedinsta.database.AppDatabase.getDatabase(application).notificationDao()
+
     private val _showRateLimitDialog = MutableStateFlow(false)
     val showRateLimitDialog: StateFlow<Boolean> = _showRateLimitDialog.asStateFlow()
 
@@ -164,6 +167,13 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         }
 
         viewModelScope.launch {
+            val extractedFirstUrl = mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode.trim()
+            val sanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+                extractedFirstUrl
+            } else {
+                com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(extractedFirstUrl).ifBlank { extractedFirstUrl }
+            }
+
             if (!forceDownload) {
                 val shortcode = mediaRouter.getCanonicalId(urlOrShortcode)
                     ?: com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
@@ -172,13 +182,8 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         postDao.getPostByShortcode(shortcode)
                     }
                     if (existingPost != null) {
-                        val cleanUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
-                            mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode
-                        } else {
-                            com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(urlOrShortcode)
-                        }
                         _duplicateLinkState.value = DuplicateLinkState.DuplicateFound(
-                            sanitizedUrl = cleanUrl,
+                            sanitizedUrl = sanitizedUrl,
                             originalInput = urlOrShortcode,
                             existingPost = existingPost
                         )
@@ -187,11 +192,37 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
 
+            // Persist the link to Room immediately BEFORE starting extraction
+            val recordId = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                notificationDao.insertAndReturnId(
+                    com.devson.vedinsta.database.NotificationEntity(
+                        title = "Extracting media...",
+                        message = sanitizedUrl,
+                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
+                        postUrl = sanitizedUrl,
+                        sourceUrl = sanitizedUrl,
+                        status = com.devson.vedinsta.database.NotificationStatus.EXTRACTING,
+                        platform = detectedPlatform.name
+                    )
+                )
+            }
+            activeNotificationRecordId = recordId
+
             _extractionState.value = ExtractionState.Loading
             _selectedIndexes.value = emptySet()
             _chosenQualities.value = emptyMap()
             try {
                 val extractedPost = repository.fetchMedia(urlOrShortcode)
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    notificationDao.updateLifecycleStatus(
+                        id = recordId,
+                        status = com.devson.vedinsta.database.NotificationStatus.SAVED,
+                        type = com.devson.vedinsta.database.NotificationType.SYSTEM_INFO,
+                        title = "Link Saved",
+                        message = "Found ${extractedPost.mediaList.size} item(s) from @${extractedPost.username}",
+                        postId = extractedPost.postId
+                    )
+                }
                 _extractionState.value = ExtractionState.Success(extractedPost)
                 
                 // Select all extracted item indexes by default
@@ -205,15 +236,37 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 }
                 _chosenQualities.value = defaultQualities
             } catch (e: com.devson.vedinsta.core.contract.ExtractionException.PrivateOrUnavailable) {
-                if (e.platform == MediaPlatform.FACEBOOK) {
-                    val fbMessage = "This Facebook post is private, deleted, or requires login and cannot be downloaded."
-                    _privateOrUnavailableMessage.value = fbMessage
-                    _extractionState.value = ExtractionState.Error(fbMessage)
+                val msg = if (e.platform == MediaPlatform.FACEBOOK) {
+                    "This Facebook post is private, deleted, or requires login and cannot be downloaded."
                 } else {
-                    _extractionState.value = ExtractionState.Error(e.message ?: "Post is private or unavailable")
+                    e.message ?: "Post is private or unavailable"
                 }
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    notificationDao.updateLifecycleStatus(
+                        id = recordId,
+                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                        title = "Extraction Failed",
+                        message = msg,
+                        errorDetail = e.message ?: msg
+                    )
+                }
+                if (e.platform == MediaPlatform.FACEBOOK) {
+                    _privateOrUnavailableMessage.value = msg
+                }
+                _extractionState.value = ExtractionState.Error(msg)
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    notificationDao.updateLifecycleStatus(
+                        id = recordId,
+                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                        title = "Login Required",
+                        message = "Authentication required to access this link.",
+                        errorDetail = errorMessage
+                    )
+                }
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
                 if (detectedPlatform == MediaPlatform.FACEBOOK) {
@@ -231,6 +284,16 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 }
             } catch (e: Exception) {
                 val errorMessage = e.message ?: "Extraction failed"
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    notificationDao.updateLifecycleStatus(
+                        id = recordId,
+                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                        title = "Extraction Failed",
+                        message = errorMessage,
+                        errorDetail = e.stackTraceToString().take(500)
+                    )
+                }
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 
                 if (errorMessage.contains("Too Many Requests", ignoreCase = true) ||
@@ -331,13 +394,28 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
 
         viewModelScope.launch {
             try {
+                val recordId = activeNotificationRecordId
+                if (recordId > 0L) {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        notificationDao.updateLifecycleStatus(
+                            id = recordId,
+                            status = com.devson.vedinsta.database.NotificationStatus.DOWNLOADING,
+                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
+                            title = "Downloading media...",
+                            message = "0/${itemsToDownload.size}",
+                            postId = extractedPost.postId
+                        )
+                    }
+                }
                 app.downloadSelectedMedia(
                     mediaItems = itemsToDownload,
                     postUrl = postUrl,
                     username = extractedPost.username,
                     caption = extractedPost.caption,
-                    postId = extractedPost.postId
+                    postId = extractedPost.postId,
+                    notificationRecordId = recordId
                 )
+                activeNotificationRecordId = -1L
             } catch (e: Exception) {
                 Log.e("MediaExtractionVM", "Failed to start download of selected media", e)
             }

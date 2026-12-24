@@ -1,6 +1,7 @@
 package com.devson.vedinsta.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
@@ -9,7 +10,9 @@ import com.devson.vedinsta.VedInstaApplication
 import com.devson.vedinsta.database.AppDatabase
 import com.devson.vedinsta.database.NotificationDao
 import com.devson.vedinsta.database.NotificationEntity
+import com.devson.vedinsta.database.NotificationStatus
 import com.devson.vedinsta.database.NotificationType
+import com.devson.vedinsta.service.SharedLinkProcessingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,10 +29,9 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun cleanStaleDownloads() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
-                val cutoffTime = System.currentTimeMillis() - (60L * 60L * 1000L) // 1 hour ago
-                notificationDao.markStaleDownloadsAsFailed(cutoffTime)
+                notificationDao.markStaleInProgressAsCancelled()
                 com.devson.vedinsta.notification.VedInstaNotificationManager.getInstance(getApplication())
                     .cancelAllDownloadProgressNotifications()
             } catch (e: Exception) {
@@ -61,6 +63,9 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
     }
 
     suspend fun resolvePostUrl(notification: NotificationEntity): String? = withContext(Dispatchers.IO) {
+        if (notification.sourceUrl.isNotBlank()) {
+            return@withContext notification.sourceUrl
+        }
         if (!notification.postUrl.isNullOrBlank()) {
             return@withContext notification.postUrl
         }
@@ -85,24 +90,37 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         null
     }
 
-    fun retryDownload(notification: NotificationEntity) {
-        viewModelScope.launch {
-            val postUrl = resolvePostUrl(notification)
-            if (postUrl.isNullOrBlank()) {
-                Log.w("NotificationViewModel", "Cannot retry download: postUrl could not be resolved for notification ${notification.id}")
+    fun retryNotification(entity: NotificationEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val url = entity.sourceUrl.ifBlank { resolvePostUrl(entity).orEmpty() }
+            if (url.isBlank()) {
+                Log.w("NotificationViewModel", "Cannot retry notification ${entity.id}: sourceUrl is blank")
                 return@launch
             }
-            // First, delete the failed notification from DB so it's replaced
-            notificationDao.deleteNotificationById(notification.id)
-            
-            // Trigger the download again
             try {
+                notificationDao.updateLifecycleStatus(
+                    id = entity.id,
+                    status = NotificationStatus.EXTRACTING,
+                    type = NotificationType.DOWNLOAD_PROGRESS,
+                    title = "Retrying...",
+                    message = url,
+                    errorDetail = null,
+                    timestamp = System.currentTimeMillis()
+                )
                 val app = getApplication<VedInstaApplication>()
-                app.downloadPostFromUrl(postUrl)
+                val intent = Intent(app, SharedLinkProcessingService::class.java).apply {
+                    putExtra(SharedLinkProcessingService.EXTRA_INSTAGRAM_URL, url)
+                    putExtra(SharedLinkProcessingService.EXTRA_NOTIFICATION_RECORD_ID, entity.id)
+                }
+                app.startService(intent)
             } catch (e: Exception) {
-                Log.e("NotificationViewModel", "Failed to retry download for $postUrl", e)
+                Log.e("NotificationViewModel", "Failed to retry notification for $url", e)
             }
         }
+    }
+
+    fun retryDownload(notification: NotificationEntity) {
+        retryNotification(notification)
     }
 
     fun markAsRead(id: Long) {

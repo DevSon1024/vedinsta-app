@@ -10,7 +10,7 @@ import android.content.Context
 
 @Database(
     entities = [DownloadedPost::class, NotificationEntity::class],
-    version = 3, // Increment version for schema change
+    version = 4, // Increment version for schema change
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -36,6 +36,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Migration from version 3 to 4 to add link-first persistence columns to notifications
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE notifications ADD COLUMN sourceUrl TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE notifications ADD COLUMN status TEXT NOT NULL DEFAULT 'COMPLETED'")
+                database.execSQL("ALTER TABLE notifications ADD COLUMN platform TEXT NOT NULL DEFAULT 'INSTAGRAM'")
+                database.execSQL("ALTER TABLE notifications ADD COLUMN errorDetail TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -43,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "vedInsta_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 instance

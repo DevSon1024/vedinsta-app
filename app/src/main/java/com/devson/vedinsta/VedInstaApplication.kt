@@ -97,9 +97,16 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
         settingsViewModel = SettingsViewModel(this)
         VedInstaNotificationManager.getInstance(this).cancelAllDownloadProgressNotifications()
 
-        // Pre-warm singleton router and load any installed dynamic .dex plugin off the main thread
+        // Pre-warm singleton router, mark stale in-progress jobs cancelled, and load dynamic .dex off main thread
         val router = UnifiedMediaRouter.getInstance(this)
         applicationScope.launch(Dispatchers.IO) {
+            try {
+                AppDatabase.getDatabase(this@VedInstaApplication)
+                    .notificationDao()
+                    .markStaleInProgressAsCancelled()
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to mark stale in-progress notifications as cancelled", e)
+            }
             router.loadDynamicPluginIfAvailable(this@VedInstaApplication)
         }
     }
@@ -223,7 +230,8 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
         postUrl: String,
         username: String,
         caption: String?,
-        postId: String
+        postId: String,
+        notificationRecordId: Long = -1L
     ) {
         withContext(Dispatchers.IO) {
             try {
@@ -262,6 +270,7 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
                     putExtra(DownloadService.EXTRA_USERNAME, username)
                     putExtra(DownloadService.EXTRA_CAPTION, caption)
                     putExtra(DownloadService.EXTRA_TOTAL_IMAGES, totalItems)
+                    putExtra(DownloadService.EXTRA_NOTIFICATION_RECORD_ID, notificationRecordId)
                 }
                 startService(downloadIntent)
 
@@ -271,7 +280,7 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
         }
     }
 
-    suspend fun downloadPostFromUrl(url: String) {
+    suspend fun downloadPostFromUrl(url: String, notificationRecordId: Long = -1L) {
         withContext(Dispatchers.IO) {
             try {
                 Log.d("VedInstaApp", "Starting download for: $url")
@@ -344,6 +353,7 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
                     putExtra(DownloadService.EXTRA_USERNAME, username)
                     putExtra(DownloadService.EXTRA_CAPTION, caption)
                     putExtra(DownloadService.EXTRA_TOTAL_IMAGES, totalItems)
+                    putExtra(DownloadService.EXTRA_NOTIFICATION_RECORD_ID, notificationRecordId)
                 }
                 startService(downloadIntent)
 

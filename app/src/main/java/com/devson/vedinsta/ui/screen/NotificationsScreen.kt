@@ -44,6 +44,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.devson.vedinsta.R
 import com.devson.vedinsta.database.NotificationEntity
+import com.devson.vedinsta.database.NotificationStatus
 import com.devson.vedinsta.database.NotificationType
 import com.devson.vedinsta.ui.navigation.NavTransitions
 import com.devson.vedinsta.ui.theme.appSurfaces
@@ -258,9 +259,13 @@ fun NotificationsScreen(
                         key = { it.id },
                         contentType = { it.type }
                     ) { item ->
-                        val isProgress = item.type == NotificationType.DOWNLOAD_PROGRESS ||
+                        val isProgress = item.status == NotificationStatus.EXTRACTING ||
+                            item.status == NotificationStatus.DOWNLOADING ||
+                            item.type == NotificationType.DOWNLOAD_PROGRESS ||
                             item.type == NotificationType.DOWNLOAD_STARTED
-                        val isFailed = item.type == NotificationType.DOWNLOAD_FAILED
+                        val isFailed = item.status == NotificationStatus.FAILED ||
+                            item.status == NotificationStatus.CANCELLED ||
+                            item.type == NotificationType.DOWNLOAD_FAILED
                         val relativeTime = remember(item.timestamp) {
                             DateUtils.getRelativeTimeSpanString(
                                 item.timestamp,
@@ -343,77 +348,83 @@ fun NotificationsScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(
-                                            text = item.title,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = MaterialTheme.appSurfaces.nestedContainer
-                                        ) {
-                                            Text(
-                                                text = relativeTime,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = item.title,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
 
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
 
                                     if (isProgress) {
                                         val message = item.message
-                                        val progressPercent: Float
-                                        val progressText: String
+                                        val isPercentOrFraction = message.endsWith("%") || message.contains("/")
+                                        if (isPercentOrFraction) {
+                                            val progressPercent: Float
+                                            val progressText: String
 
-                                        if (message.contains("/")) {
-                                            val parts = message.split("/")
-                                            val completed = parts.getOrNull(0)?.toFloatOrNull() ?: 0f
-                                            val total = parts.getOrNull(1)?.toFloatOrNull() ?: 1f
-                                            progressPercent = if (total > 0f) completed / total else 0f
-                                            progressText = message
+                                            if (message.contains("/")) {
+                                                val parts = message.split("/")
+                                                val completed = parts.getOrNull(0)?.toFloatOrNull() ?: 0f
+                                                val total = parts.getOrNull(1)?.toFloatOrNull() ?: 1f
+                                                progressPercent = if (total > 0f) completed / total else 0f
+                                                progressText = message
+                                            } else {
+                                                val percentVal = message.removeSuffix("%").toIntOrNull() ?: 0
+                                                progressPercent = percentVal / 100f
+                                                progressText = "$percentVal%"
+                                            }
+
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                LinearProgressIndicator(
+                                                    progress = { progressPercent },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(7.dp)
+                                                        .clip(RoundedCornerShape(4.dp)),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    trackColor = MaterialTheme.appSurfaces.nestedContainer
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    text = progressText,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
                                         } else {
-                                            val percentVal = message.removeSuffix("%").toIntOrNull() ?: 0
-                                            progressPercent = percentVal / 100f
-                                            progressText = "$percentVal%"
-                                        }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
                                             LinearProgressIndicator(
-                                                progress = { progressPercent },
                                                 modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(7.dp)
-                                                    .clip(RoundedCornerShape(4.dp)),
+                                                    .fillMaxWidth()
+                                                    .height(5.dp)
+                                                    .clip(RoundedCornerShape(3.dp)),
                                                 color = MaterialTheme.colorScheme.primary,
                                                 trackColor = MaterialTheme.appSurfaces.nestedContainer
                                             )
-                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = progressText,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold
+                                                text = message,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     } else {
+                                        val displayMsg = if (isFailed && !item.errorDetail.isNullOrBlank() && item.errorDetail != item.message) {
+                                            "${item.message} (${item.errorDetail})"
+                                        } else {
+                                            item.message
+                                        }
                                         Text(
-                                            text = item.message,
+                                            text = displayMsg,
                                             color = if (isFailed) {
                                                 MaterialTheme.colorScheme.error
                                             } else {
@@ -422,6 +433,21 @@ fun NotificationsScreen(
                                             fontSize = 12.sp,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.appSurfaces.nestedContainer
+                                    ) {
+                                        Text(
+                                            text = relativeTime,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -445,7 +471,7 @@ fun NotificationsScreen(
                                                 val url = notificationViewModel.resolvePostUrl(item)
                                                 if (!url.isNullOrBlank()) {
                                                     clipboardManager.setText(AnnotatedString(url))
-                                                    Toast.makeText(context, "Post link copied to clipboard", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
                                                 } else {
                                                     Toast.makeText(context, "Post link not available", Toast.LENGTH_SHORT).show()
                                                 }
