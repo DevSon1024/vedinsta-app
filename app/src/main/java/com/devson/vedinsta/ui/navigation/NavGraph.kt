@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -287,55 +290,10 @@ fun MainAppScreen(
         floatingActionButton = {
             if (currentRoute == Screen.MainPager.route && currentMainPage == 0) {
                 val isLoading = extractionState is ExtractionState.Loading
-
-                val loadingPolygons = remember {
-                    listOf(
-                        RoundedPolygon.star(
-                            numVerticesPerRadius = 6,
-                            innerRadius = 0.55f,
-                            rounding = CornerRounding(radius = 0.15f)
-                        ),
-                        RoundedPolygon(
-                            numVertices = 12,
-                            rounding = CornerRounding(radius = 1f)
-                        ),
-                        RoundedPolygon(
-                            numVertices = 4,
-                            rounding = CornerRounding(radius = 0.5f)
-                        )
-                    )
-                }
-
-                FloatingActionButton(
-                    onClick = { if (!isLoading) onFabAction() },
-                    containerColor = if (isLoading)
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-                    else
-                        MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = isLoading,
-                        transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-                        },
-                        label = "FabContentAnim"
-                    ) { loading ->
-                        if (loading) {
-                            LoadingIndicator(
-                                modifier = Modifier.size(28.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                polygons = loadingPolygons
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = "Paste & Download"
-                            )
-                        }
-                    }
-                }
+                ExpressiveActionFab(
+                    isLoading = isLoading,
+                    onClick = onFabAction
+                )
             }
         },
         containerColor = MaterialTheme.appSurfaces.pageBackground
@@ -988,6 +946,111 @@ fun NotificationBadge(
                                 includeFontPadding = false
                             )
                         )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveActionFab(
+    isLoading: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val morphSpringDp = spring<androidx.compose.ui.unit.Dp>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+    val morphSpringColor = spring<Color>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isLoading) 28.dp else 18.dp,
+        animationSpec = morphSpringDp,
+        label = "FabCornerMorph"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (isLoading) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = morphSpringColor,
+        label = "FabColorMorph"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !isLoading) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "FabPressScale"
+    )
+
+    val fabShape = RoundedCornerShape(cornerRadius)
+
+    Surface(
+        modifier = modifier
+            .size(56.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(fabShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = !isLoading
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        shape = fabShape,
+        color = containerColor,
+        shadowElevation = if (isLoading) 4.dp else 6.dp,
+        tonalElevation = 0.dp
+    ) {
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = {
+                (scaleIn(
+                    initialScale = 0.78f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(180, easing = NavTransitions.ExpressiveEmphasizedEasing))) togetherWith
+                    (scaleOut(
+                        targetScale = 0.78f,
+                        animationSpec = tween(140, easing = NavTransitions.ExpressiveEmphasizedEasing)
+                    ) + fadeOut(tween(140, easing = NavTransitions.ExpressiveEmphasizedEasing)))
+            },
+            label = "ExpressiveFabContent"
+        ) { loading ->
+            if (loading) {
+                ContainedLoadingIndicator(
+                    modifier = Modifier.size(56.dp),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Paste & Download",
+                        tint = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }

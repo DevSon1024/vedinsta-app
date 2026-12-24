@@ -106,12 +106,14 @@ class DynamicExtractorLoader(context: Context) {
         tempFile: File,
         expectedSha256: String,
         version: Int,
-        versionName: String = version.toString()
+        versionName: String = version.toString(),
+        onStageChanged: (EngineUpdateStage) -> Unit = {}
     ): Boolean = withContext(Dispatchers.IO) {
         if (!tempFile.exists() || expectedSha256.isBlank() || version <= 0) {
             return@withContext false
         }
 
+        onStageChanged(EngineUpdateStage.VerifyingChecksum)
         val actualSha256 = try {
             NativeEngine.sha256File(tempFile)
         } catch (e: Exception) {
@@ -124,6 +126,7 @@ class DynamicExtractorLoader(context: Context) {
             return@withContext false
         }
 
+        onStageChanged(EngineUpdateStage.SecuringPluginFile)
         if (!pluginDir.exists() && !pluginDir.mkdirs()) {
             Log.e(TAG, "Unable to create plugin directory: ${pluginDir.absolutePath}")
             return@withContext false
@@ -149,6 +152,7 @@ class DynamicExtractorLoader(context: Context) {
         targetFile.setReadOnly()
         clearStaleCodeCacheIfNeeded(version)
 
+        onStageChanged(EngineUpdateStage.LoadingClassLoader)
         val dryRunOk = try {
             val loader = DexClassLoader(
                 targetFile.absolutePath,

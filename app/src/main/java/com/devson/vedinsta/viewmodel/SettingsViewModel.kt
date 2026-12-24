@@ -18,6 +18,7 @@ import com.devson.vedinsta.nativeengine.NativeEngine
 import com.devson.vedinsta.plugin.DryRunExtractResult
 import com.devson.vedinsta.plugin.DynamicExtractorLoader
 import com.devson.vedinsta.plugin.EngineRuntimeStatus
+import com.devson.vedinsta.plugin.EngineUpdateStage
 import com.devson.vedinsta.plugin.ExtractorReleaseInfo
 import com.devson.vedinsta.plugin.ExtractorUpdateManager
 import com.devson.vedinsta.plugin.SelfTestCheckResult
@@ -484,6 +485,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _engineStatusMessage = MutableStateFlow<String?>(null)
     val engineStatusMessage: StateFlow<String?> = _engineStatusMessage.asStateFlow()
 
+    private val _engineUpdateStage = MutableStateFlow<EngineUpdateStage>(EngineUpdateStage.Idle)
+    val engineUpdateStage: StateFlow<EngineUpdateStage> = _engineUpdateStage.asStateFlow()
+
     private val _isRunningSelfTest = MutableStateFlow(false)
     val isRunningSelfTest: StateFlow<Boolean> = _isRunningSelfTest.asStateFlow()
 
@@ -501,9 +505,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _isCheckingEngineUpdate.value = true
             _engineStatusMessage.value = null
-            when (val result = extractorUpdateManager.checkForUpdates()) {
+            _engineUpdateStage.value = EngineUpdateStage.CheckingManifest
+            when (val result = extractorUpdateManager.checkForUpdates { _engineUpdateStage.value = it }) {
                 is ExtractorUpdateManager.CheckResult.UpdateAvailable -> {
                     _availableEngineUpdate.value = result.release
+                    _engineUpdateStage.value = EngineUpdateStage.Idle
                 }
                 is ExtractorUpdateManager.CheckResult.UpToDate -> {
                     _engineStatusMessage.value = if (result.currentVersionCode > 0) {
@@ -511,6 +517,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     } else {
                         "No newer extractor engine updates available."
                     }
+                    _isCheckingEngineUpdate.value = false
+                    kotlinx.coroutines.delay(2200L)
+                    if (_engineUpdateStage.value == EngineUpdateStage.UpToDate) {
+                        _engineUpdateStage.value = EngineUpdateStage.Idle
+                    }
+                    return@launch
                 }
                 is ExtractorUpdateManager.CheckResult.IncompatibleContract -> {
                     _engineStatusMessage.value =
@@ -529,13 +541,23 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _availableEngineUpdate.value = null
             _isInstallingEngineUpdate.value = true
-            _engineStatusMessage.value = "Downloading and verifying Engine v${release.versionCode}..."
-            when (val result = extractorUpdateManager.downloadAndInstall(release)) {
+            _engineStatusMessage.value = "Installing Engine v${release.versionCode}..."
+            when (
+                val result = extractorUpdateManager.downloadAndInstall(release) {
+                    _engineUpdateStage.value = it
+                }
+            ) {
                 is ExtractorUpdateManager.InstallResult.Success -> {
                     _engineVersionCode.value = result.versionCode
                     _engineVersionName.value = result.versionName
                     _engineStatusMessage.value =
                         "Updated to Engine v${result.versionCode} (${result.versionName}). Active immediately."
+                    _isInstallingEngineUpdate.value = false
+                    kotlinx.coroutines.delay(2200L)
+                    if (_engineUpdateStage.value is EngineUpdateStage.Completed) {
+                        _engineUpdateStage.value = EngineUpdateStage.Idle
+                    }
+                    return@launch
                 }
                 is ExtractorUpdateManager.InstallResult.Error -> {
                     _engineStatusMessage.value = result.message

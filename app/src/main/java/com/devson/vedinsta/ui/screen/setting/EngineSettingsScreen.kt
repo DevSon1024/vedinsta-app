@@ -1,8 +1,23 @@
 package com.devson.vedinsta.ui.screen.setting
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,12 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.devson.vedinsta.plugin.EngineUpdateStage
+import com.devson.vedinsta.plugin.buttonLabel
+import com.devson.vedinsta.plugin.isBusy
+import com.devson.vedinsta.ui.navigation.NavTransitions
 import com.devson.vedinsta.viewmodel.SettingsViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EngineSettingsScreen(
     onNavigateBack: () -> Unit,
@@ -41,6 +61,7 @@ fun EngineSettingsScreen(
     val isInstallingUpdate by settingsViewModel.isInstallingEngineUpdate.collectAsStateWithLifecycle()
     val availableUpdate by settingsViewModel.availableEngineUpdate.collectAsStateWithLifecycle()
     val engineStatusMessage by settingsViewModel.engineStatusMessage.collectAsStateWithLifecycle()
+    val engineUpdateStage by settingsViewModel.engineUpdateStage.collectAsStateWithLifecycle()
 
     val isRunningSelfTest by settingsViewModel.isRunningSelfTest.collectAsStateWithLifecycle()
     val selfTestResults by settingsViewModel.selfTestResults.collectAsStateWithLifecycle()
@@ -256,28 +277,121 @@ fun EngineSettingsScreen(
                         )
                     }
 
-                    val isBusy = isCheckingUpdate || isInstallingUpdate
+                    val isBusy = engineUpdateStage.isBusy || isCheckingUpdate || isInstallingUpdate
+                    val isSuccessStage = engineUpdateStage is EngineUpdateStage.Completed ||
+                        engineUpdateStage is EngineUpdateStage.UpToDate
+
                     Button(
                         onClick = { settingsViewModel.checkForEngineUpdates() },
                         enabled = !isBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .animateContentSize(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isSuccessStage) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            contentColor = if (isSuccessStage) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            },
+                            disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isInstallingUpdate) "Installing Update..." else "Checking...",
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Check for Updates", fontWeight = FontWeight.Bold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            val leadingKey = when {
+                                engineUpdateStage is EngineUpdateStage.DownloadingDex &&
+                                    (engineUpdateStage as EngineUpdateStage.DownloadingDex).progress != null -> 1
+                                isBusy -> 2
+                                isSuccessStage -> 3
+                                else -> 0
+                            }
+                            AnimatedContent(
+                                targetState = leadingKey,
+                                transitionSpec = {
+                                    (scaleIn(
+                                        initialScale = 0.78f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    ) + fadeIn(tween(180))) togetherWith
+                                        (scaleOut(
+                                            targetScale = 0.78f,
+                                            animationSpec = tween(140)
+                                        ) + fadeOut(tween(140)))
+                                },
+                                label = "EngineUpdateLeadingIcon"
+                            ) { stateKey ->
+                                when (stateKey) {
+                                    1 -> {
+                                        val rawProgress = (engineUpdateStage as? EngineUpdateStage.DownloadingDex)?.progress ?: 0f
+                                        val animatedProgress by animateFloatAsState(
+                                            targetValue = rawProgress,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "DexDownloadProgress"
+                                        )
+                                        ContainedLoadingIndicator(
+                                            progress = { animatedProgress },
+                                            modifier = Modifier.size(32.dp),
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                    2 -> {
+                                        ContainedLoadingIndicator(
+                                            modifier = Modifier.size(32.dp),
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                    3 -> {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedContent(
+                                targetState = engineUpdateStage.buttonLabel,
+                                transitionSpec = {
+                                    ((slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                                        fadeIn(tween(180, easing = NavTransitions.ExpressiveEmphasizedEasing))) togetherWith
+                                        (slideOutVertically(tween(150)) { -it / 2 } +
+                                            fadeOut(tween(140))))
+                                        .using(SizeTransform(clip = false))
+                                },
+                                label = "EngineUpdateButtonLabel"
+                            ) { labelText ->
+                                Text(
+                                    text = labelText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 

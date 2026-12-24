@@ -77,8 +77,11 @@ class ExtractorUpdateManager(
 
     fun getInstalledVersionName(): String = prefs.getString(KEY_VERSION_NAME, "").orEmpty()
 
-    suspend fun checkForUpdates(): CheckResult = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdates(
+        onStageChanged: (EngineUpdateStage) -> Unit = {}
+    ): CheckResult = withContext(Dispatchers.IO) {
         try {
+            onStageChanged(EngineUpdateStage.CheckingManifest)
             val resolvedUrl = resolveManifestUrl() ?: versionUrl
             val request = Request.Builder()
                 .url(resolvedUrl)
@@ -88,16 +91,19 @@ class ExtractorUpdateManager(
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext CheckResult.Error(
-                        "Update server returned HTTP ${response.code}"
-                    )
+                    val msg = "Update server returned HTTP ${response.code}"
+                    onStageChanged(EngineUpdateStage.Failed(msg))
+                    return@withContext CheckResult.Error(msg)
                 }
 
                 val body = response.body?.string().orEmpty()
                 if (body.isBlank()) {
-                    return@withContext CheckResult.Error("Empty version manifest received")
+                    val msg = "Empty version manifest received"
+                    onStageChanged(EngineUpdateStage.Failed(msg))
+                    return@withContext CheckResult.Error(msg)
                 }
 
+                onStageChanged(EngineUpdateStage.ValidatingContract)
                 val json = JSONObject(body)
                 val versionCode = json.optInt("versionCode", 0)
                 val versionName = json.optString("versionName", "")
@@ -107,15 +113,19 @@ class ExtractorUpdateManager(
                 val changelog = json.optString("changelog", "")
 
                 if (versionCode <= 0 || dexUrl.isBlank() || sha256.isBlank()) {
-                    return@withContext CheckResult.Error("Invalid version manifest format")
+                    val msg = "Invalid version manifest format"
+                    onStageChanged(EngineUpdateStage.Failed(msg))
+                    return@withContext CheckResult.Error(msg)
                 }
 
                 if (minContract > CURRENT_CONTRACT_VERSION) {
+                    onStageChanged(EngineUpdateStage.Failed("Requires app update (contract v$minContract)"))
                     return@withContext CheckResult.IncompatibleContract(minContract)
                 }
 
                 val currentVersion = getInstalledVersionCode()
                 if (versionCode > currentVersion) {
+                    onStageChanged(EngineUpdateStage.Idle)
                     CheckResult.UpdateAvailable(
                         ExtractorReleaseInfo(
                             versionCode = versionCode,
@@ -127,15 +137,20 @@ class ExtractorUpdateManager(
                         )
                     )
                 } else {
+                    onStageChanged(EngineUpdateStage.UpToDate)
                     CheckResult.UpToDate(currentVersion)
                 }
             }
         } catch (e: IOException) {
             Log.w(TAG, "Network error checking extractor updates: ${e.message}")
-            CheckResult.Error("Network unavailable or request timed out")
+            val msg = "Network unavailable or request timed out"
+            onStageChanged(EngineUpdateStage.Failed(msg))
+            CheckResult.Error(msg)
         } catch (e: Exception) {
             Log.e(TAG, "Unexpected error checking extractor updates", e)
-            CheckResult.Error("Failed to check updates: ${e.message ?: "Unknown error"}")
+            val msg = "Failed to check updates: ${e.message ?: "Unknown error"}"
+            onStageChanged(EngineUpdateStage.Failed(msg))
+            CheckResult.Error(msg)
         }
     }
 
@@ -182,29 +197,56 @@ class ExtractorUpdateManager(
 
     suspend fun downloadAndInstall(
         release: ExtractorReleaseInfo,
-        router: UnifiedMediaRouter? = null
+        router: UnifiedMediaRouter? = null,
+        onStageChanged: (EngineUpdateStage) -> Unit = {}
     ): InstallResult = withContext(Dispatchers.IO) {
+        onStageChanged(EngineUpdateStage.ValidatingContract)
         if (release.minContractVersion > CURRENT_CONTRACT_VERSION) {
-            return@withContext InstallResult.Error(
-                "Requires app update (contract v${release.minContractVersion})"
-            )
+            val msg = "Requires app update (contract v${release.minContractVersion})"
+            onStageChanged(EngineUpdateStage.Failed(msg))
+            return@withContext InstallResult.Error(msg)
         }
 
         val tempFile = File(appContext.cacheDir, "extractors_download_${release.versionCode}.dex")
         try {
+            onStageChanged(EngineUpdateStage.DownloadingDex(null))
             val request = Request.Builder().url(release.dexUrl).get().build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext InstallResult.Error(
-                        "Failed to download engine (HTTP ${response.code})"
-                    )
+                    val msg = "Failed to download engine (HTTP ${response.code})"
+                    onStageChanged(EngineUpdateStage.Failed(msg))
+                    return@withContext InstallResult.Error(msg)
                 }
                 val body = response.body
-                    ?: return@withContext InstallResult.Error("Empty download body")
+                if (body == null) {
+                    val msg = "Empty download body"
+                    onStageChanged(EngineUpdateStage.Failed(msg))
+                    return@withContext InstallResult.Error(msg)
+                }
 
+                val totalBytes = body.contentLength()
                 body.byteStream().use { input ->
                     FileOutputStream(tempFile).use { output ->
-                        input.copyTo(output)
+                        val buffer = ByteArray(8192)
+                        var bytesReadTotal = 0L
+                        var lastPercent = -1
+                        var lastEmitMs = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            bytesReadTotal += read
+                            if (totalBytes > 0L) {
+                                val fraction = (bytesReadTotal.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                val percent = (fraction * 100f).toInt()
+                                val now = System.currentTimeMillis()
+                                if (percent - lastPercent >= 2 || now - lastEmitMs >= 50L || percent == 100) {
+                                    lastPercent = percent
+                                    lastEmitMs = now
+                                    onStageChanged(EngineUpdateStage.DownloadingDex(fraction))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -213,18 +255,22 @@ class ExtractorUpdateManager(
                 tempFile = tempFile,
                 expectedSha256 = release.sha256,
                 version = release.versionCode,
-                versionName = release.versionName
+                versionName = release.versionName,
+                onStageChanged = onStageChanged
             )
             if (!verified) {
-                return@withContext InstallResult.Error(
-                    "Verification failed (SHA-256 mismatch or incompatible DEX)"
-                )
+                val msg = "Verification failed (SHA-256 mismatch or incompatible DEX)"
+                onStageChanged(EngineUpdateStage.Failed(msg))
+                return@withContext InstallResult.Error(msg)
             }
 
+            onStageChanged(EngineUpdateStage.HotSwappingEngine)
             val targetRouter = router ?: UnifiedMediaRouter.getInstance(appContext)
             val loadedVersion = targetRouter.loadDynamicPluginIfAvailable(appContext)
             if (loadedVersion <= 0) {
-                return@withContext InstallResult.Error("Failed to activate downloaded engine")
+                val msg = "Failed to activate downloaded engine"
+                onStageChanged(EngineUpdateStage.Failed(msg))
+                return@withContext InstallResult.Error(msg)
             }
 
             prefs.edit()
@@ -232,13 +278,19 @@ class ExtractorUpdateManager(
                 .putString(KEY_VERSION_NAME, release.versionName)
                 .commit()
 
+            val versionLabel = "v${release.versionCode} (${release.versionName})"
+            onStageChanged(EngineUpdateStage.Completed(versionLabel))
             InstallResult.Success(release.versionCode, release.versionName)
         } catch (e: IOException) {
             Log.w(TAG, "Network error downloading extractor DEX: ${e.message}")
-            InstallResult.Error("Download failed: network error or timeout")
+            val msg = "Download failed: network error or timeout"
+            onStageChanged(EngineUpdateStage.Failed(msg))
+            InstallResult.Error(msg)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to install extractor DEX", e)
-            InstallResult.Error("Installation failed: ${e.message ?: "Unknown error"}")
+            val msg = "Installation failed: ${e.message ?: "Unknown error"}"
+            onStageChanged(EngineUpdateStage.Failed(msg))
+            InstallResult.Error(msg)
         } finally {
             runCatching {
                 if (tempFile.exists()) tempFile.delete()
