@@ -6,6 +6,9 @@ import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,7 +64,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import com.devson.vedinsta.viewmodel.ExtractionStage
 import com.devson.vedinsta.viewmodel.MainViewModel
+import com.devson.vedinsta.viewmodel.displayHeadline
+import com.devson.vedinsta.viewmodel.isActive
+import com.devson.vedinsta.viewmodel.stepProgress
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -71,6 +80,8 @@ import com.devson.vedinsta.repository.UnifiedMediaRouter
 @Composable
 fun HomeScreen(
     mainViewModel: MainViewModel,
+    extractionStage: ExtractionStage = ExtractionStage.Idle,
+    onCancelExtraction: () -> Unit = {},
     onFabAction: () -> Unit,
     onExtractUrl: (String) -> Unit = {},
     onNavigateToFavorites: () -> Unit,
@@ -238,6 +249,134 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                AnimatedVisibility(
+                    visible = extractionStage.isActive || extractionStage is ExtractionStage.Completed,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(tween(180, easing = NavTransitions.ExpressiveEmphasizedEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeOut(tween(140, easing = NavTransitions.ExpressiveEmphasizedEasing))
+                ) {
+                    val isCompleted = extractionStage is ExtractionStage.Completed
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = extractionStage.stepProgress,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "HomeStageProgress"
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.appSurfaces.nestedContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AnimatedContent(
+                                targetState = isCompleted,
+                                transitionSpec = {
+                                    (scaleIn(
+                                        initialScale = 0.78f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    ) + fadeIn(tween(180))) togetherWith
+                                        (scaleOut(
+                                            targetScale = 0.78f,
+                                            animationSpec = tween(140)
+                                        ) + fadeOut(tween(140)))
+                                },
+                                label = "HomeStageLeading"
+                            ) { completed ->
+                                if (completed) {
+                                    Surface(
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    ContainedLoadingIndicator(
+                                        modifier = Modifier.size(34.dp),
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AnimatedContent(
+                                    targetState = extractionStage.displayHeadline,
+                                    transitionSpec = {
+                                        ((slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                                            fadeIn(tween(180, easing = NavTransitions.ExpressiveEmphasizedEasing))) togetherWith
+                                            (slideOutVertically(tween(140)) { -it / 2 } +
+                                                fadeOut(tween(120))))
+                                            .using(SizeTransform(clip = false))
+                                    },
+                                    label = "HomeStageTicker"
+                                ) { headline ->
+                                    Text(
+                                        text = headline,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                LinearProgressIndicator(
+                                    progress = { animatedProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                )
+                            }
+
+                            if (extractionStage.isActive) {
+                                IconButton(
+                                    onClick = onCancelExtraction,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Cancel extraction",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Button(
                     onClick = {
                         if (urlInput.isNotBlank()) {
@@ -246,13 +385,16 @@ fun HomeScreen(
                             onFabAction()
                         }
                     },
+                    enabled = !extractionStage.isActive,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        disabledContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 ) {
                     AnimatedContent(

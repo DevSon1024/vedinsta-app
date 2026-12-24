@@ -84,8 +84,37 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
     private val _extractionState = MutableStateFlow<ExtractionState>(ExtractionState.Idle)
     val extractionState: StateFlow<ExtractionState> = _extractionState.asStateFlow()
 
+    private val _extractionStage = MutableStateFlow<ExtractionStage>(ExtractionStage.Idle)
+    val extractionStage: StateFlow<ExtractionStage> = _extractionStage.asStateFlow()
+
+    private var activeExtractionJob: kotlinx.coroutines.Job? = null
     private var activeNotificationRecordId: Long = -1L
     private val notificationDao = com.devson.vedinsta.database.AppDatabase.getDatabase(application).notificationDao()
+
+    fun cancelActiveExtraction() {
+        activeExtractionJob?.cancel()
+        activeExtractionJob = null
+        val recordId = activeNotificationRecordId
+        activeNotificationRecordId = -1L
+        if (recordId > 0L) {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    notificationDao.updateLifecycleStatus(
+                        id = recordId,
+                        status = com.devson.vedinsta.database.NotificationStatus.CANCELLED,
+                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                        title = "Download Cancelled",
+                        message = "Link saved. Tap Retry anytime to resume.",
+                        errorDetail = "Cancelled by user"
+                    )
+                } catch (e: Exception) {
+                    Log.e("MediaExtractionVM", "Failed to mark cancelled extraction in DB", e)
+                }
+            }
+        }
+        _extractionStage.value = ExtractionStage.Idle
+        _extractionState.value = ExtractionState.Idle
+    }
 
     private val _showRateLimitDialog = MutableStateFlow(false)
     val showRateLimitDialog: StateFlow<Boolean> = _showRateLimitDialog.asStateFlow()
@@ -145,13 +174,18 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         authViewModel: InstagramAuthViewModel,
         forceDownload: Boolean = false
     ) {
+        if (activeExtractionJob?.isActive == true) {
+            return
+        }
         if (urlOrShortcode.isBlank()) {
             _extractionState.value = ExtractionState.Error("Please enter a valid Instagram or Facebook URL")
             return
         }
         lastExtractedUrl = urlOrShortcode
+        _extractionStage.value = ExtractionStage.DetectingPlatform
 
         val detectedPlatform = mediaRouter.detectPlatform(urlOrShortcode)
+        val platformLabel = detectedPlatform.displayName.takeIf { detectedPlatform != MediaPlatform.UNKNOWN }
         if (detectedPlatform != MediaPlatform.FACEBOOK) {
             refreshQuota()
             val currentQuota = _quotaState.value
@@ -161,12 +195,14 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     DownloadQuotaManager.LimitType.DAILY -> "Daily"
                     DownloadQuotaManager.LimitType.WEEKLY -> "Weekly"
                 }
+                _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error("$limitWord quota limit reached. You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again.")
                 return
             }
         }
 
-        viewModelScope.launch {
+        activeExtractionJob = viewModelScope.launch {
+            _extractionStage.value = ExtractionStage.ResolvingLink(platformLabel)
             val extractedFirstUrl = mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode.trim()
             val sanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
                 extractedFirstUrl
@@ -182,6 +218,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         postDao.getPostByShortcode(shortcode)
                     }
                     if (existingPost != null) {
+                        _extractionStage.value = ExtractionStage.Idle
                         _duplicateLinkState.value = DuplicateLinkState.DuplicateFound(
                             sanitizedUrl = sanitizedUrl,
                             originalInput = urlOrShortcode,
@@ -212,7 +249,12 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
             _selectedIndexes.value = emptySet()
             _chosenQualities.value = emptyMap()
             try {
-                val extractedPost = repository.fetchMedia(urlOrShortcode)
+                _extractionStage.value = ExtractionStage.FetchingMedia(platformName = platformLabel)
+                val extractedPost = repository.fetchMedia(urlOrShortcode) { stage ->
+                    _extractionStage.value = stage
+                }
+                val isOpeningSelector = extractedPost.mediaList.size > 1
+                _extractionStage.value = ExtractionStage.SavingMedia(isOpeningSelector = isOpeningSelector)
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
                     notificationDao.updateLifecycleStatus(
                         id = recordId,
@@ -224,6 +266,10 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     )
                 }
                 _extractionState.value = ExtractionState.Success(extractedPost)
+                if (isOpeningSelector) {
+                    kotlinx.coroutines.delay(300L)
+                    _extractionStage.value = ExtractionStage.Idle
+                }
                 
                 // Select all extracted item indexes by default
                 val defaultIndexes = extractedPost.mediaList.mapNotNull { it.index }.toSet()
@@ -235,6 +281,9 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     (item.index ?: 1) to defaultUrl
                 }
                 _chosenQualities.value = defaultQualities
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _extractionStage.value = ExtractionStage.Idle
+                throw e
             } catch (e: com.devson.vedinsta.core.contract.ExtractionException.PrivateOrUnavailable) {
                 val msg = if (e.platform == MediaPlatform.FACEBOOK) {
                     "This Facebook post is private, deleted, or requires login and cannot be downloaded."
@@ -254,6 +303,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 if (e.platform == MediaPlatform.FACEBOOK) {
                     _privateOrUnavailableMessage.value = msg
                 }
+                _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error(msg)
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
@@ -267,6 +317,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         errorDetail = errorMessage
                     )
                 }
+                _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
                 if (detectedPlatform == MediaPlatform.FACEBOOK) {
@@ -294,6 +345,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         errorDetail = e.stackTraceToString().take(500)
                     )
                 }
+                _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 
                 if (errorMessage.contains("Too Many Requests", ignoreCase = true) ||
@@ -324,6 +376,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
 
     fun reset() {
         _extractionState.value = ExtractionState.Idle
+        _extractionStage.value = ExtractionStage.Idle
         _selectedIndexes.value = emptySet()
         _chosenQualities.value = emptyMap()
         lastExtractedUrl = ""
@@ -394,6 +447,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
 
         viewModelScope.launch {
             try {
+                _extractionStage.value = ExtractionStage.SavingMedia(isOpeningSelector = false)
                 val recordId = activeNotificationRecordId
                 if (recordId > 0L) {
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -416,8 +470,14 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     notificationRecordId = recordId
                 )
                 activeNotificationRecordId = -1L
+                _extractionStage.value = ExtractionStage.Completed("Queued for download")
+                kotlinx.coroutines.delay(1400L)
+                if (_extractionStage.value is ExtractionStage.Completed) {
+                    _extractionStage.value = ExtractionStage.Idle
+                }
             } catch (e: Exception) {
                 Log.e("MediaExtractionVM", "Failed to start download of selected media", e)
+                _extractionStage.value = ExtractionStage.Idle
             }
         }
     }

@@ -13,6 +13,7 @@ import com.devson.vedinsta.model.ExtractedPost
 import com.devson.vedinsta.model.MediaVariant
 import com.devson.vedinsta.model.QualityOption
 import com.devson.vedinsta.util.UrlSanitizer
+import com.devson.vedinsta.viewmodel.ExtractionStage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,7 +25,10 @@ class MediaFetcherRepository(private val context: Context) {
      * Executes multi-platform media extraction via [UnifiedMediaRouter] and returns [ExtractedPost].
      * Facebook URLs bypass Instagram quota, session, and human-emulation delay checks completely.
      */
-    suspend fun fetchMedia(urlOrShortcode: String): ExtractedPost = withContext(Dispatchers.IO) {
+    suspend fun fetchMedia(
+        urlOrShortcode: String,
+        onStageChanged: (ExtractionStage) -> Unit = {}
+    ): ExtractedPost = withContext(Dispatchers.IO) {
         try {
             val trimmed = urlOrShortcode.trim()
             val detectedPlatform = mediaRouter.detectPlatform(trimmed)
@@ -35,6 +39,9 @@ class MediaFetcherRepository(private val context: Context) {
             } else {
                 trimmed
             }
+
+            val platformLabel = detectedPlatform.displayName.takeIf { detectedPlatform != MediaPlatform.UNKNOWN }
+            onStageChanged(ExtractionStage.FetchingMedia(platformName = platformLabel))
 
             // Facebook extraction is 100% public: bypass DownloadQuotaManager, delays, and IG session checks.
             val unifiedResult = mediaRouter.extractMedia(targetInput)

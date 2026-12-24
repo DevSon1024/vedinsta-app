@@ -98,6 +98,7 @@ fun MainAppScreen(
     val viewSettingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val extractionState by extractionViewModel.extractionState.collectAsStateWithLifecycle()
+    val extractionStage by extractionViewModel.extractionStage.collectAsStateWithLifecycle()
     val duplicateLinkState by extractionViewModel.duplicateLinkState.collectAsStateWithLifecycle()
     val showRateLimitDialog by extractionViewModel.showRateLimitDialog.collectAsStateWithLifecycle()
     val showAuthRequiredDialog by extractionViewModel.showAuthRequiredDialog.collectAsStateWithLifecycle()
@@ -289,9 +290,8 @@ fun MainAppScreen(
         },
         floatingActionButton = {
             if (currentRoute == Screen.MainPager.route && currentMainPage == 0) {
-                val isLoading = extractionState is ExtractionState.Loading
                 ExpressiveActionFab(
-                    isLoading = isLoading,
+                    extractionStage = extractionStage,
                     onClick = onFabAction
                 )
             }
@@ -400,6 +400,8 @@ fun MainAppScreen(
                         isFavorite = isFavoriteHelper,
                         onToggleFavorite = toggleFavoriteHelper,
                         onFabAction = onFabAction,
+                        extractionStage = extractionStage,
+                        onCancelExtraction = { extractionViewModel.cancelActiveExtraction() },
                         onExtractUrl = { url ->
                             extractionViewModel.extractMedia(url, authViewModel)
                         },
@@ -956,13 +958,21 @@ fun NotificationBadge(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveActionFab(
-    isLoading: Boolean,
+    extractionStage: ExtractionStage,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val isActiveOrDone = extractionStage.isActive || extractionStage is ExtractionStage.Completed
+    val isCompleted = extractionStage is ExtractionStage.Completed
+
+    LaunchedEffect(isCompleted) {
+        if (isCompleted) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
 
     val morphSpringDp = spring<androidx.compose.ui.unit.Dp>(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -974,12 +984,12 @@ fun ExpressiveActionFab(
     )
 
     val cornerRadius by animateDpAsState(
-        targetValue = if (isLoading) 28.dp else 18.dp,
+        targetValue = if (isActiveOrDone) 28.dp else 18.dp,
         animationSpec = morphSpringDp,
         label = "FabCornerMorph"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (isLoading) {
+        targetValue = if (isActiveOrDone) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.primary
@@ -988,7 +998,7 @@ fun ExpressiveActionFab(
         label = "FabColorMorph"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && !isLoading) 0.94f else 1f,
+        targetValue = if (isPressed && !isActiveOrDone) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -1000,7 +1010,14 @@ fun ExpressiveActionFab(
 
     Surface(
         modifier = modifier
-            .size(56.dp)
+            .height(56.dp)
+            .widthIn(min = 56.dp)
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -1009,42 +1026,79 @@ fun ExpressiveActionFab(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = !isLoading
+                enabled = !isActiveOrDone
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
         shape = fabShape,
         color = containerColor,
-        shadowElevation = if (isLoading) 4.dp else 6.dp,
+        shadowElevation = if (isActiveOrDone) 4.dp else 6.dp,
         tonalElevation = 0.dp
     ) {
         AnimatedContent(
-            targetState = isLoading,
+            targetState = isActiveOrDone,
             transitionSpec = {
                 (scaleIn(
-                    initialScale = 0.78f,
+                    initialScale = 0.82f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow
                     )
                 ) + fadeIn(tween(180, easing = NavTransitions.ExpressiveEmphasizedEasing))) togetherWith
                     (scaleOut(
-                        targetScale = 0.78f,
+                        targetScale = 0.82f,
                         animationSpec = tween(140, easing = NavTransitions.ExpressiveEmphasizedEasing)
                     ) + fadeOut(tween(140, easing = NavTransitions.ExpressiveEmphasizedEasing)))
             },
-            label = "ExpressiveFabContent"
-        ) { loading ->
-            if (loading) {
-                ContainedLoadingIndicator(
-                    modifier = Modifier.size(56.dp),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    indicatorColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            label = "ExpressiveFabState"
+        ) { active ->
+            if (active) {
+                Row(
+                    modifier = Modifier
+                        .height(56.dp)
+                        .padding(start = 12.dp, end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isCompleted) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Done",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        ContainedLoadingIndicator(
+                            modifier = Modifier.size(32.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+
+                    AnimatedContent(
+                        targetState = extractionStage.fabLabel,
+                        transitionSpec = {
+                            ((slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 2 } +
+                                fadeIn(tween(160, easing = NavTransitions.ExpressiveEmphasizedEasing))) togetherWith
+                                (slideOutVertically(tween(130)) { -it / 2 } +
+                                    fadeOut(tween(110))))
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "ExpressiveFabTicker"
+                    ) { labelText ->
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
             } else {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.size(56.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

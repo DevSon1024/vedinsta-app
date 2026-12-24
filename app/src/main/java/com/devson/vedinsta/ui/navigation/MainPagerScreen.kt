@@ -19,6 +19,7 @@ import com.devson.vedinsta.ui.screen.HomeScreen
 import com.devson.vedinsta.ui.screen.SessionsScreen
 import com.devson.vedinsta.ui.screen.setting.WhatsAppSaverScreen
 import com.devson.vedinsta.ui.theme.appSurfaces
+import com.devson.vedinsta.viewmodel.ExtractionStage
 import com.devson.vedinsta.viewmodel.InstagramAuthViewModel
 import com.devson.vedinsta.viewmodel.MainViewModel
 import com.devson.vedinsta.viewmodel.SettingsViewModel
@@ -39,6 +40,8 @@ fun MainPagerScreen(
     isFavorite: (String) -> Boolean,
     onToggleFavorite: (String) -> Unit,
     onFabAction: () -> Unit,
+    extractionStage: ExtractionStage = ExtractionStage.Idle,
+    onCancelExtraction: () -> Unit = {},
     onExtractUrl: (String) -> Unit = {},
     onPostClick: (DownloadedPost) -> Unit,
     onNavigateToWhatsAppStatus: (Int) -> Unit,
@@ -70,6 +73,8 @@ fun MainPagerScreen(
         when (page) {
             0 -> HomeScreen(
                 mainViewModel = mainViewModel,
+                extractionStage = extractionStage,
+                onCancelExtraction = onCancelExtraction,
                 onFabAction = onFabAction,
                 onExtractUrl = onExtractUrl,
                 onNavigateToFavorites = {
