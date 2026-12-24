@@ -102,55 +102,89 @@ object InstagramNativeExtractor {
                 } else {
                     val sc = extractShortcode(url)
                     val cookieFile = File(cookieFilePath)
-                    val cookies = if (cookieFile.exists()) parseCookies(cookieFile) else emptyMap()
+                    val cookies = if (cookieFile.exists()) parseCookies(cookieFile).toMutableMap() else mutableMapOf()
+                    if (!cookies.containsKey("sessionid") && securePrefs?.hasValidSession() == true) {
+                        securePrefs.getSessionId()?.takeIf { it.isNotBlank() }?.let { cookies["sessionid"] = it }
+                        securePrefs.getCsrfToken()?.takeIf { it.isNotBlank() }?.let { cookies["csrftoken"] = it }
+                        securePrefs.getDsUserId()?.takeIf { it.isNotBlank() }?.let { cookies["ds_user_id"] = it }
+                    }
                     if (!cookies.containsKey("sessionid") || !isSessionActive) {
-                        extractPublicAsJson(url, userQualityPreference, thumbnailQualityPreference)
+                        extractPublicWithGatingCheck(url, sc, userQualityPreference, thumbnailQualityPreference)
                     } else {
                         var apiNotFound = false
+                        var apiAuthError = false
                         var apiFailureMessage: String? = null
                         val authResult: String? = try {
                             val mediaId = shortcodeToId(sc)
-                            val apiUrl = "https://i.instagram.com/api/v1/media/$mediaId/info/"
-                            val jsonResponseStr = performGetRequest(apiUrl, cookies, userAgent, appId, timeoutSeconds)
-                            val data = JSONObject(jsonResponseStr)
-
-                            val items = data.optJSONArray("items")
-                            if (items == null || items.length() == 0) {
-                                apiNotFound = true
-                                Log.w(TAG, "Authenticated media info returned empty items for $sc, falling back to public extractor")
-                                null
-                            } else {
-                                val item = items.getJSONObject(0)
-                                val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
-                                val caption = item.optJSONObject("caption")?.optString("text", "") ?: ""
-
-                                val mediaList = parseItems(data, userQualityPreference, thumbnailQualityPreference)
-
-                                JSONObject().apply {
-                                    put("status", "success")
-                                    put("username", username)
-                                    put("caption", caption)
-                                    put("media", mediaList)
-                                    put("media_count", mediaList.length())
-                                    put("shortcode", sc)
-                                }.toString()
+                            val endpoints = listOf(
+                                "https://www.instagram.com/api/v1/media/$mediaId/info/" to true,
+                                "https://i.instagram.com/api/v1/media/$mediaId/info/" to false
+                            )
+                            var parsedResult: String? = null
+                            for ((apiUrl, isAjax) in endpoints) {
+                                try {
+                                    val jsonResponseStr = performGetRequest(
+                                        urlStr = apiUrl,
+                                        cookies = cookies,
+                                        userAgent = userAgent,
+                                        appId = appId,
+                                        timeoutSeconds = timeoutSeconds,
+                                        isAjax = isAjax
+                                    )
+                                    val data = JSONObject(jsonResponseStr)
+                                    val items = data.optJSONArray("items")
+                                    if (items != null && items.length() > 0) {
+                                        val item = items.getJSONObject(0)
+                                        val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
+                                        val caption = item.optJSONObject("caption")?.optString("text", "") ?: ""
+                                        val mediaList = parseItems(data, userQualityPreference, thumbnailQualityPreference)
+                                        if (mediaList.length() > 0) {
+                                            parsedResult = JSONObject().apply {
+                                                put("status", "success")
+                                                put("username", username)
+                                                put("caption", caption)
+                                                put("media", mediaList)
+                                                put("media_count", mediaList.length())
+                                                put("shortcode", sc)
+                                            }.toString()
+                                            break
+                                        }
+                                    } else {
+                                        apiNotFound = true
+                                    }
+                                } catch (e: HTTPException) {
+                                    if (e.statusCode == 401 || e.statusCode == 403) {
+                                        apiAuthError = true
+                                        apiFailureMessage = "API returned ${e.statusCode}. Login required."
+                                    } else if (e.statusCode == 404) {
+                                        apiNotFound = true
+                                        apiFailureMessage = "API returned 404"
+                                    } else {
+                                        apiFailureMessage = "API returned ${e.statusCode}"
+                                    }
+                                    Log.w(TAG, "Authenticated API ($apiUrl) failed with ${e.statusCode} for $sc")
+                                }
                             }
-                        } catch (e: HTTPException) {
-                            if (e.statusCode == 401 || e.statusCode == 403) {
-                                JSONObject().apply {
-                                    put("status", "login_required")
-                                    put("message", "API returned ${e.statusCode}. Login required.")
-                                }.toString()
-                            } else {
-                                apiFailureMessage = "API returned ${e.statusCode}"
-                                Log.w(TAG, "Authenticated API returned ${e.statusCode} for $sc, falling back to public extractor")
-                                null
+
+                            // If media/info endpoints did not return items, try authenticated webpage HTML
+                            if (parsedResult == null && sc.isNotEmpty()) {
+                                parsedResult = tryAuthenticatedWebpage(
+                                    url = url,
+                                    shortcode = sc,
+                                    cookies = cookies,
+                                    userAgent = userAgent,
+                                    appId = appId,
+                                    timeoutSeconds = timeoutSeconds,
+                                    userQualityPreference = userQualityPreference,
+                                    thumbnailQualityPreference = thumbnailQualityPreference
+                                )
                             }
+                            parsedResult
                         } catch (e: InstagramRateLimitException) {
                             throw e
                         } catch (e: Exception) {
                             apiFailureMessage = "Extraction failed: ${e.message}"
-                            Log.w(TAG, "Authenticated API failed for $sc (${e.message}), falling back to public extractor")
+                            Log.w(TAG, "Authenticated extraction failed for $sc (${e.message}), falling back to public extractor")
                             null
                         }
 
@@ -158,8 +192,9 @@ object InstagramNativeExtractor {
                             authResult
                         } else {
                             // Fall back to public extraction (webpage embedded JSON / GraphQL / HTML)
-                            val fallbackJson = extractPublicAsJson(
+                            val fallbackJson = extractPublicWithGatingCheck(
                                 url = url,
+                                shortcode = sc,
                                 userQualityPreference = userQualityPreference,
                                 thumbnailQualityPreference = thumbnailQualityPreference
                             )
@@ -171,10 +206,15 @@ object InstagramNativeExtractor {
 
                             if (fallbackStatus == "success" || fallbackStatus == "login_required") {
                                 fallbackJson
+                            } else if (apiAuthError) {
+                                JSONObject().apply {
+                                    put("status", "login_required")
+                                    put("message", apiFailureMessage ?: "Session expired or login required.")
+                                }.toString()
                             } else if (apiNotFound) {
                                 JSONObject().apply {
                                     put("status", "not_found")
-                                    put("message", "Post not found or deleted.")
+                                    put("message", "Post not found, deleted, or restricted.")
                                 }.toString()
                             } else if (apiFailureMessage != null) {
                                 JSONObject().apply {
@@ -275,6 +315,151 @@ object InstagramNativeExtractor {
                 put("status", "error")
                 put("message", "Unauthenticated extraction failed: ${e.message}")
             }.toString()
+        }
+    }
+
+    private suspend fun extractPublicWithGatingCheck(
+        url: String,
+        shortcode: String,
+        userQualityPreference: MediaQuality,
+        thumbnailQualityPreference: ThumbnailQuality
+    ): String {
+        val publicJson = extractPublicAsJson(url, userQualityPreference, thumbnailQualityPreference)
+        val status = try {
+            JSONObject(publicJson).optString("status", "error")
+        } catch (_: Exception) {
+            "error"
+        }
+        if (status == "success" || status == "login_required") {
+            return publicJson
+        }
+        if (shortcode.isNotEmpty()) {
+            val gatingMsg = checkOembedGatingReason(shortcode)
+            if (gatingMsg != null) {
+                return JSONObject().apply {
+                    put("status", "login_required")
+                    put("message", gatingMsg)
+                }.toString()
+            }
+        }
+        return publicJson
+    }
+
+    private fun tryAuthenticatedWebpage(
+        url: String,
+        shortcode: String,
+        cookies: Map<String, String>,
+        userAgent: String?,
+        appId: String?,
+        timeoutSeconds: Int,
+        userQualityPreference: MediaQuality,
+        thumbnailQualityPreference: ThumbnailQuality
+    ): String? {
+        val isReel = url.contains("/reel/", ignoreCase = true) || url.contains("/reels/", ignoreCase = true)
+        val pageUrls = if (isReel) {
+            listOf("https://www.instagram.com/reel/$shortcode/", "https://www.instagram.com/p/$shortcode/")
+        } else {
+            listOf("https://www.instagram.com/p/$shortcode/")
+        }
+        for (pageUrl in pageUrls) {
+            try {
+                val html = performGetRequest(
+                    urlStr = pageUrl,
+                    cookies = cookies,
+                    userAgent = userAgent,
+                    appId = appId,
+                    timeoutSeconds = timeoutSeconds
+                )
+                if (html.isEmpty() || html.contains("\"login_required\"")) continue
+                val extracted = JsonApiStrategy.parseWebpageHtml(
+                    htmlBody = html,
+                    shortcode = shortcode,
+                    qualityPref = userQualityPreference,
+                    thumbPref = thumbnailQualityPreference
+                )
+                if (extracted != null && extracted.mediaList.isNotEmpty()) {
+                    return JSONObject().apply {
+                        put("status", "success")
+                        put("username", extracted.username)
+                        put("caption", extracted.caption)
+                        put("shortcode", extracted.postId)
+                        val mediaArray = JSONArray()
+                        extracted.mediaList.forEach { node ->
+                            mediaArray.put(JSONObject().apply {
+                                put("thumbnail_url", node.thumbnailUrl)
+                                put("url", node.url)
+                                put("type", node.type)
+                                put("width", node.width ?: 1080)
+                                put("height", node.height ?: 1080)
+                                put("index", node.index ?: 1)
+                                put("download_urls", JSONArray(node.downloadUrls))
+                                put("download_variants", JSONArray().apply {
+                                    node.downloadVariants.forEach { v ->
+                                        put(JSONObject().apply {
+                                            put("url", v.url)
+                                            put("resolution_label", v.resolutionLabel)
+                                        })
+                                    }
+                                })
+                                node.qualities?.let { qualitiesList ->
+                                    put("qualities", JSONArray().apply {
+                                        qualitiesList.forEach { q ->
+                                            put(JSONObject().apply {
+                                                put("url", q.url)
+                                                put("width", q.width ?: 1080)
+                                                put("height", q.height ?: 1080)
+                                            })
+                                        }
+                                    })
+                                }
+                                node.thumbnailQualities?.let { tQualitiesList ->
+                                    put("thumbnail_qualities", JSONArray().apply {
+                                        tQualitiesList.forEach { q ->
+                                            put(JSONObject().apply {
+                                                put("url", q.url)
+                                                put("width", q.width ?: 1080)
+                                                put("height", q.height ?: 1080)
+                                            })
+                                        }
+                                    })
+                                }
+                            })
+                        }
+                        put("media", mediaArray)
+                        put("media_count", mediaArray.length())
+                    }.toString()
+                }
+            } catch (e: InstagramRateLimitException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Authenticated webpage fallback failed for $pageUrl: ${e.message}")
+            }
+        }
+        return null
+    }
+
+    private fun checkOembedGatingReason(shortcode: String): String? {
+        return try {
+            val oembedUrl = "https://www.instagram.com/api/v1/oembed/?url=https://www.instagram.com/p/$shortcode/"
+            val conn = (URL(oembedUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                setRequestProperty("X-IG-App-ID", "936619743392459")
+            }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (body.contains("geoblock_required") || body.contains("gating_type")) {
+                "This post is age- or audience-restricted and requires an eligible logged-in Instagram account."
+            } else if (body.contains("\"require_login\":true") || code == 401 || code == 403) {
+                "Instagram requires login to view this post."
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 

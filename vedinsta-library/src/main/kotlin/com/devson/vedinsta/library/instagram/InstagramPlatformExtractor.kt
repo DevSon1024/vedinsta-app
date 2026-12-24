@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
-import org.json.JSONObject
+import org.json
 import org.jsoup.Jsoup
 import java.io.IOException
 import java.math.BigInteger
@@ -91,78 +91,147 @@ class InstagramPlatformExtractor(
 
         val session = bridge.getInstagramSession()
         if (session != null) {
-            val authResult = tryAuthenticatedApi(url, shortcode, session.first, session.second)
+            val authResult = tryAuthenticatedExtraction(url, shortcode, session.first, session.second)
             if (authResult != null) {
                 return@withContext authResult
             }
-            bridge.log(TAG, "Authenticated API returned no items for $shortcode; falling back to public path")
+            bridge.log(TAG, "Authenticated endpoints returned no items for $shortcode; falling back to public path")
         }
 
         extractPublicWebpage(url, shortcode)
     }
 
-    private fun tryAuthenticatedApi(
+    private fun tryAuthenticatedExtraction(
         sourceUrl: String,
         shortcode: String,
         cookieHeader: String,
         userAgent: String
     ): UnifiedPostResult? {
         val mediaId = shortcodeToId(shortcode)
-        val apiUrl = "https://i.instagram.com/api/v1/media/$mediaId/info/"
         val csrfToken = extractCookieValue(cookieHeader, "csrftoken")
+        val resolvedUa = userAgent.ifBlank { DEFAULT_UA }
+        var sawAuthError = false
 
-        val request = Request.Builder()
-            .url(apiUrl)
-            .get()
-            .header("User-Agent", userAgent.ifBlank { DEFAULT_UA })
-            .header("X-IG-App-ID", DEFAULT_APP_ID)
-            .header("X-CSRFToken", csrfToken)
-            .header("Cookie", cookieHeader)
-            .header("Referer", "https://www.instagram.com/")
-            .header("Accept", "*/*")
-            .build()
+        val endpoints = listOf(
+            "https://www.instagram.com/api/v1/media/$mediaId/info/" to true,
+            "https://i.instagram.com/api/v1/media/$mediaId/info/" to false
+        )
 
-        client.newCall(request).execute().use { response ->
-            if (response.code == 401 || response.code == 403) {
-                throw ExtractionException.AuthRequired(
+        for ((apiUrl, isSameOrigin) in endpoints) {
+            val builder = Request.Builder()
+                .url(apiUrl)
+                .get()
+                .header("User-Agent", resolvedUa)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-CSRFToken", csrfToken)
+                .header("Cookie", cookieHeader)
+                .header("Referer", "https://www.instagram.com/reel/$shortcode/")
+                .header("Accept", "*/*")
+
+            if (isSameOrigin) {
+                builder
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .header("Sec-Fetch-Dest", "empty")
+                    .header("Sec-Fetch-Mode", "cors")
+                    .header("Sec-Fetch-Site", "same-origin")
+            }
+
+            client.newCall(builder.build()).execute().use { response ->
+                if (response.code == 429) {
+                    throw ExtractionException.RateLimited(
+                        platform = MediaPlatform.INSTAGRAM,
+                        message = "Instagram rate limit reached (HTTP 429)."
+                    )
+                }
+                if (response.code == 401 || response.code == 403) {
+                    sawAuthError = true
+                    bridge.log(TAG, "Auth error ${response.code} on $apiUrl")
+                    return@use
+                }
+                if (!response.isSuccessful) {
+                    return@use
+                }
+
+                val body = response.body?.string().orEmpty()
+                if (body.isEmpty()) return@use
+
+                val root = JSONObject(body)
+                val items = root.optJSONArray("items") ?: return@use
+                if (items.length() == 0) return@use
+
+                val item = items.getJSONObject(0)
+                val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
+                val caption = item.optJSONObject("caption")?.optString("text", "").orEmpty()
+                val mediaItems = parseApiItemMedia(item)
+                if (mediaItems.isEmpty()) return@use
+
+                return UnifiedPostResult(
                     platform = MediaPlatform.INSTAGRAM,
-                    message = "Instagram API returned ${response.code}. Login required."
+                    sourceUrl = sourceUrl,
+                    resolvedUrl = "https://www.instagram.com/p/$shortcode/",
+                    postId = shortcode,
+                    author = username,
+                    caption = caption,
+                    media = mediaItems,
+                    requiresAuth = true
                 )
             }
-            if (response.code == 429) {
-                throw ExtractionException.RateLimited(
-                    platform = MediaPlatform.INSTAGRAM,
-                    message = "Instagram rate limit reached (HTTP 429)."
-                )
+        }
+
+        // Try authenticated webpage HTML (handles reels/posts where /media/{id}/info/ is restricted)
+        val isReel = sourceUrl.contains("/reel/", ignoreCase = true) || sourceUrl.contains("/reels/", ignoreCase = true)
+        val pageUrls = if (isReel) {
+            listOf("https://www.instagram.com/reel/$shortcode/", "https://www.instagram.com/p/$shortcode/")
+        } else {
+            listOf("https://www.instagram.com/p/$shortcode/")
+        }
+
+        for (pageUrl in pageUrls) {
+            val pageRequest = Request.Builder()
+                .url(pageUrl)
+                .get()
+                .header("User-Agent", resolvedUa)
+                .header("Cookie", cookieHeader)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .build()
+
+            client.newCall(pageRequest).execute().use { response ->
+                if (!response.isSuccessful) return@use
+                val html = response.body?.string().orEmpty()
+                if (html.isEmpty() || response.request.url.encodedPath.contains("/accounts/login/")) {
+                    sawAuthError = true
+                    return@use
+                }
+
+                val sjsScripts = bridge.extractDataSjsScripts(html)
+                    ?: SCRIPT_SJS_REGEX.findAll(html).map { it.groupValues[1] }.toList()
+                val candidateScripts = sjsScripts.ifEmpty {
+                    APP_JSON_REGEX.findAll(html).map { it.groupValues[1] }.toList()
+                }
+                for (script in candidateScripts) {
+                    if (!script.contains("xdt_shortcode_media") &&
+                        !script.contains("shortcode_media") &&
+                        !script.contains("xdt_api__v1__media__shortcode__web_info") &&
+                        !script.contains("xig_polaris_media")
+                    ) {
+                        continue
+                    }
+                    val parsed = parseEmbeddedScript(script, sourceUrl, pageUrl, shortcode)
+                    if (parsed != null && parsed.media.isNotEmpty()) {
+                        return parsed.copy(requiresAuth = true)
+                    }
+                }
             }
-            if (!response.isSuccessful) {
-                return null
-            }
+        }
 
-            val body = response.body?.string().orEmpty()
-            if (body.isEmpty()) return null
-
-            val root = JSONObject(body)
-            val items = root.optJSONArray("items") ?: return null
-            if (items.length() == 0) return null
-
-            val item = items.getJSONObject(0)
-            val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
-            val caption = item.optJSONObject("caption")?.optString("text", "").orEmpty()
-            val mediaItems = parseApiItemMedia(item)
-            if (mediaItems.isEmpty()) return null
-
-            return UnifiedPostResult(
+        if (sawAuthError) {
+            throw ExtractionException.AuthRequired(
                 platform = MediaPlatform.INSTAGRAM,
-                sourceUrl = sourceUrl,
-                resolvedUrl = "https://www.instagram.com/p/$shortcode/",
-                postId = shortcode,
-                author = username,
-                caption = caption,
-                media = mediaItems,
-                requiresAuth = true
+                message = "Instagram session expired or login required."
             )
         }
+        return null
     }
 
     private fun extractPublicWebpage(sourceUrl: String, shortcode: String): UnifiedPostResult {
@@ -227,6 +296,13 @@ class InstagramPlatformExtractor(
                 ?: Jsoup.parse(html).select("meta[property=og:image]").attr("content").takeIf { it.isNotEmpty() }
 
             if (videoUrl.isNullOrEmpty() && imageUrl.isNullOrEmpty()) {
+                val gatingReason = checkOembedGatingReason(shortcode)
+                if (gatingReason != null) {
+                    throw ExtractionException.AuthRequired(
+                        platform = MediaPlatform.INSTAGRAM,
+                        message = gatingReason
+                    )
+                }
                 throw ExtractionException.PrivateOrUnavailable(
                     platform = MediaPlatform.INSTAGRAM,
                     message = "Post not found or requires login."
@@ -459,5 +535,30 @@ class InstagramPlatformExtractor(
             .firstOrNull { it.startsWith("$name=") }
             ?.substringAfter('=')
             .orEmpty()
+    }
+
+    private fun checkOembedGatingReason(shortcode: String): String? {
+        return try {
+            val oembedUrl = "https://www.instagram.com/api/v1/oembed/?url=https://www.instagram.com/p/$shortcode/"
+            val request = Request.Builder()
+                .url(oembedUrl)
+                .get()
+                .header("User-Agent", DEFAULT_UA)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .build()
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    body.contains("geoblock_required") || body.contains("gating_type") ->
+                        "This post is age- or audience-restricted and requires an eligible logged-in Instagram account."
+                    body.contains("\"require_login\":true") || response.code == 401 || response.code == 403 ->
+                        "Instagram requires login to view this post."
+                    else -> null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }
