@@ -59,3 +59,15 @@
 -keep class com.devson.vedinsta.core.contract.** { *; }
 -keep interface com.devson.vedinsta.core.contract.** { *; }
 -keep class com.devson.vedinsta.library.VedInstaPluginEntry { *; }
+
+# Keep shared runtime libraries provided to dynamically loaded extractors.dex (compileOnly in :vedinsta-library)
+-keep class kotlin.** { *; }
+-keep interface kotlin.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep interface kotlinx.coroutines.** { *; }
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep interface okio.** { *; }
+-keep class org.jsoup.** { *; }
+-keep interface org.jsoup.** { *; }
