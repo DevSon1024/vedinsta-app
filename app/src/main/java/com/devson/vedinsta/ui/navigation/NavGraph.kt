@@ -738,6 +738,37 @@ fun MainAppScreen(
                         }
                     )
                 }
+                is com.devson.vedinsta.viewmodel.AuthDialogState.SessionExpired -> {
+                    AlertDialog(
+                        onDismissRequest = { extractionViewModel.dismissAuthRequiredDialog() },
+                        title = {
+                            Text(
+                                text = "Session Expired or Restricted",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Text(text = "Your active Instagram session could not access this content. Your session cookie may have expired, or this account may not have permission to view this post.")
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    extractionViewModel.dismissAuthRequiredDialog()
+                                    navController.navigate(Screen.Login.route)
+                                }
+                            ) {
+                                Text("Re-sign In")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { extractionViewModel.dismissAuthRequiredDialog() }
+                            ) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
             }
 
             privateOrUnavailableMessage?.let { unavailableMsg ->

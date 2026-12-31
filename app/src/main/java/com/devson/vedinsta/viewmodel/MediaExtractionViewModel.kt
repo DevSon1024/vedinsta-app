@@ -33,6 +33,7 @@ sealed class AuthDialogState {
     object Hidden : AuthDialogState()
     object RequiresLogin : AuthDialogState()
     object RequiresActivation : AuthDialogState()
+    object SessionExpired : AuthDialogState()
 }
 
 sealed class FacebookAuthDialogState {
@@ -172,7 +173,8 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
     fun extractMedia(
         urlOrShortcode: String,
         authViewModel: InstagramAuthViewModel,
-        forceDownload: Boolean = false
+        forceDownload: Boolean = false,
+        isActivationRetry: Boolean = false
     ) {
         if (activeExtractionJob?.isActive == true) {
             return
@@ -342,10 +344,13 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         _facebookAuthDialogState.value = FacebookAuthDialogState.RequiresLogin
                     }
                 } else {
-                    if (securePrefs.hasValidSession()) {
-                        _authDialogState.value = AuthDialogState.RequiresActivation
+                    _authDialogState.value = if (isActivationRetry) {
+                        if (securePrefs.hasValidSession()) AuthDialogState.SessionExpired else AuthDialogState.RequiresLogin
                     } else {
-                        _authDialogState.value = AuthDialogState.RequiresLogin
+                        resolveInstagramAuthDialogState(
+                            hasSavedSession = securePrefs.hasValidSession(),
+                            isSessionActive = securePrefs.isSessionActive()
+                        )
                     }
                 }
             } catch (e: Exception) {
@@ -386,7 +391,24 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
         securePrefs.setSessionActive(true)
         dismissAuthRequiredDialog()
-        extractMedia(urlOrShortcode, authViewModel)
+        extractMedia(
+            urlOrShortcode = urlOrShortcode,
+            authViewModel = authViewModel,
+            isActivationRetry = true
+        )
+    }
+
+    companion object {
+        fun resolveInstagramAuthDialogState(
+            hasSavedSession: Boolean,
+            isSessionActive: Boolean
+        ): AuthDialogState {
+            return when {
+                !hasSavedSession -> AuthDialogState.RequiresLogin
+                !isSessionActive -> AuthDialogState.RequiresActivation
+                else -> AuthDialogState.SessionExpired
+            }
+        }
     }
 
     fun reset() {

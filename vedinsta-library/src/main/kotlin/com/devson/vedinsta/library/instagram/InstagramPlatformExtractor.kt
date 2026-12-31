@@ -106,6 +106,10 @@ class InstagramPlatformExtractor(
     }
 
     override fun extractCanonicalId(url: String): String? {
+        if (url.contains("/stories/", ignoreCase = true)) {
+            val parts = parseStoryUrl(url)
+            return parts.storyId ?: parts.highlightId ?: parts.username
+        }
         return extractShortcode(url).takeIf { it.isNotEmpty() }
     }
 
@@ -118,6 +122,10 @@ class InstagramPlatformExtractor(
             resolveShareRedirectUrl(url)
         } else {
             url
+        }
+
+        if (resolvedInputUrl.contains("/stories/", ignoreCase = true)) {
+            return@withContext extractStory(resolvedInputUrl)
         }
 
         val shortcode = extractShortcode(resolvedInputUrl)
@@ -267,8 +275,239 @@ class InstagramPlatformExtractor(
         if (sawAuthError) {
             throw ExtractionException.AuthRequired(
                 platform = MediaPlatform.INSTAGRAM,
-                message = "Instagram session expired or login required."
+                message = "SESSION_EXPIRED: Your Instagram session has expired or needs verification. Please sign in again."
             )
+        }
+        return null
+    }
+
+    private data class StoryParts(
+        val username: String?,
+        val highlightId: String?,
+        val storyId: String?,
+        val cleanUrl: String
+    )
+
+    private fun parseStoryUrl(inputUrl: String): StoryParts {
+        val noFrag = inputUrl.trim().substringBefore('#')
+        val urlNoQuery = noFrag.substringBefore('?')
+        val query = noFrag.substringAfter('?', "")
+        val storyMediaId = query.split('&')
+            .firstOrNull { it.startsWith("story_media_id=", ignoreCase = true) }
+            ?.substringAfter('=')
+            ?.takeIf { it.isNotBlank() }
+
+        val cleanPath = urlNoQuery
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("www.")
+            .removePrefix("m.")
+            .removePrefix("instagram.com")
+            .removePrefix("instagr.am")
+            .trim('/')
+        val segments = cleanPath.split('/').filter { it.isNotEmpty() }
+
+        var username: String? = null
+        var highlightId: String? = null
+        var storyId: String? = storyMediaId
+        if (segments.size >= 2 && segments[0].equals("stories", ignoreCase = true)) {
+            if (segments[1].equals("highlights", ignoreCase = true)) {
+                highlightId = segments.getOrNull(2)
+                storyId = segments.getOrNull(3) ?: storyId
+            } else {
+                username = segments[1]
+                storyId = segments.getOrNull(2) ?: storyId
+            }
+        }
+        val cleanUrl = when {
+            highlightId != null -> if (storyId != null) {
+                "https://www.instagram.com/stories/highlights/$highlightId/?story_media_id=$storyId"
+            } else {
+                "https://www.instagram.com/stories/highlights/$highlightId/"
+            }
+            username != null -> if (storyId != null) {
+                "https://www.instagram.com/stories/$username/$storyId/"
+            } else {
+                "https://www.instagram.com/stories/$username/"
+            }
+            else -> urlNoQuery
+        }
+        return StoryParts(username, highlightId, storyId, cleanUrl)
+    }
+
+    private fun extractStory(sourceUrl: String): UnifiedPostResult {
+        val session = bridge.getInstagramSession()
+            ?: throw ExtractionException.AuthRequired(
+                platform = MediaPlatform.INSTAGRAM,
+                message = "Authentication required to download Instagram stories. Please sign in."
+            )
+        val cookieHeader = session.first
+        val resolvedUa = session.second.ifBlank { DEFAULT_UA }
+        val csrfToken = extractCookieValue(cookieHeader, "csrftoken")
+        val storyParts = parseStoryUrl(sourceUrl)
+
+        // 1. Direct story media lookup if storyId is available
+        val targetStoryId = storyParts.storyId
+        if (!targetStoryId.isNullOrBlank()) {
+            for (apiUrl in listOf(
+                "https://www.instagram.com/api/v1/media/$targetStoryId/info/",
+                "https://i.instagram.com/api/v1/media/$targetStoryId/info/"
+            )) {
+                val req = Request.Builder()
+                    .url(apiUrl)
+                    .get()
+                    .header("User-Agent", resolvedUa)
+                    .header("X-IG-App-ID", DEFAULT_APP_ID)
+                    .header("X-CSRFToken", csrfToken)
+                    .header("Cookie", cookieHeader)
+                    .header("Referer", "https://www.instagram.com/")
+                    .header("Accept", "*/*")
+                    .build()
+                runCatching {
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.code == 401 || resp.code == 403) {
+                            throw ExtractionException.AuthRequired(
+                                platform = MediaPlatform.INSTAGRAM,
+                                message = "SESSION_EXPIRED: Your Instagram session has expired or needs verification. Please sign in again."
+                            )
+                        }
+                        if (!resp.isSuccessful) return@use
+                        val root = JSONObject(resp.body?.string().orEmpty())
+                        val item = root.optJSONArray("items")?.optJSONObject(0) ?: return@use
+                        val mediaItems = parseApiItemMedia(item)
+                        if (mediaItems.isNotEmpty()) {
+                            val owner = item.optJSONObject("user")?.optString("username")
+                                ?.takeIf { it.isNotBlank() } ?: storyParts.username ?: "unknown"
+                            return UnifiedPostResult(
+                                platform = MediaPlatform.INSTAGRAM,
+                                sourceUrl = sourceUrl,
+                                resolvedUrl = storyParts.cleanUrl,
+                                postId = targetStoryId,
+                                author = owner,
+                                caption = "Story by @$owner",
+                                media = mediaItems,
+                                requiresAuth = true
+                            )
+                        }
+                    }
+                }.onFailure { if (it is ExtractionException) throw it }
+            }
+        }
+
+        // 2. Resolve userId from username or highlightId
+        val targetId = when {
+            !storyParts.highlightId.isNullOrBlank() -> "highlight:${storyParts.highlightId}"
+            !storyParts.username.isNullOrBlank() -> {
+                resolveUserIdForStory(storyParts.username, cookieHeader, csrfToken, resolvedUa)
+            }
+            else -> null
+        } ?: throw ExtractionException.PrivateOrUnavailable(
+            platform = MediaPlatform.INSTAGRAM,
+            message = "Could not resolve Instagram story account or highlight ID from link."
+        )
+
+        val feedUrls = listOf(
+            "https://www.instagram.com/api/v1/feed/reels_media/?reel_ids=$targetId",
+            "https://i.instagram.com/api/v1/feed/reels_media/?reel_ids=$targetId"
+        )
+        for (feedUrl in feedUrls) {
+            val req = Request.Builder()
+                .url(feedUrl)
+                .get()
+                .header("User-Agent", resolvedUa)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-CSRFToken", csrfToken)
+                .header("Cookie", cookieHeader)
+                .header("Referer", "https://www.instagram.com/")
+                .header("Accept", "*/*")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) {
+                    throw ExtractionException.AuthRequired(
+                        platform = MediaPlatform.INSTAGRAM,
+                        message = "SESSION_EXPIRED: Your Instagram session has expired or needs verification. Please sign in again."
+                    )
+                }
+                if (resp.code == 429) {
+                    throw ExtractionException.RateLimited(
+                        platform = MediaPlatform.INSTAGRAM,
+                        message = "Instagram rate limit reached (HTTP 429)."
+                    )
+                }
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                if (!body.startsWith("{")) return@use
+                val root = JSONObject(body)
+                val reelObj = root.optJSONObject("reels")?.optJSONObject(targetId)
+                    ?: root.optJSONArray("reels_media")?.optJSONObject(0)
+                    ?: return@use
+                val itemsArr = reelObj.optJSONArray("items") ?: return@use
+                val matchedItems = mutableListOf<UnifiedMediaItem>()
+                for (i in 0 until itemsArr.length()) {
+                    val item = itemsArr.optJSONObject(i) ?: continue
+                    val pk = item.optString("pk", "")
+                    val idStr = item.optString("id", "").substringBefore('_')
+                    if (!targetStoryId.isNullOrBlank() && pk != targetStoryId && idStr != targetStoryId) {
+                        continue
+                    }
+                    matchedItems.addAll(parseApiItemMedia(item))
+                }
+                if (matchedItems.isNotEmpty()) {
+                    val owner = reelObj.optJSONObject("user")?.optString("username")
+                        ?.takeIf { it.isNotBlank() } ?: storyParts.username ?: "unknown"
+                    return UnifiedPostResult(
+                        platform = MediaPlatform.INSTAGRAM,
+                        sourceUrl = sourceUrl,
+                        resolvedUrl = storyParts.cleanUrl,
+                        postId = targetStoryId ?: storyParts.highlightId ?: owner,
+                        author = owner,
+                        caption = "Story by @$owner",
+                        media = matchedItems,
+                        requiresAuth = true
+                    )
+                }
+            }
+        }
+
+        throw ExtractionException.PrivateOrUnavailable(
+            platform = MediaPlatform.INSTAGRAM,
+            message = "Story is unavailable or has expired."
+        )
+    }
+
+    private fun resolveUserIdForStory(
+        username: String,
+        cookieHeader: String,
+        csrfToken: String,
+        userAgent: String
+    ): String? {
+        for (url in listOf(
+            "https://i.instagram.com/api/v1/users/web_profile_info/?username=$username",
+            "https://www.instagram.com/api/v1/users/web_profile_info/?username=$username"
+        )) {
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", userAgent)
+                .header("X-IG-App-ID", DEFAULT_APP_ID)
+                .header("X-CSRFToken", csrfToken)
+                .header("Cookie", cookieHeader)
+                .header("Referer", "https://www.instagram.com/$username/")
+                .header("Accept", "*/*")
+                .build()
+            runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string().orEmpty()
+                    if (!body.startsWith("{")) return@use
+                    val userId = JSONObject(body)
+                        .optJSONObject("data")
+                        ?.optJSONObject("user")
+                        ?.optString("id")
+                        ?.takeIf { it.isNotBlank() }
+                    if (userId != null) return userId
+                }
+            }
         }
         return null
     }

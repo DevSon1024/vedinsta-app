@@ -175,7 +175,7 @@ class SecurePreferences(private val context: Context) {
     }
 
     fun setSessionActive(isActive: Boolean) {
-        sharedPrefs?.edit()?.putBoolean(KEY_SESSION_ACTIVE, isActive)?.apply()
+        sharedPrefs?.edit()?.putBoolean(KEY_SESSION_ACTIVE, isActive)?.commit()
     }
 
     fun isSessionActive(): Boolean {
@@ -219,7 +219,7 @@ class SecurePreferences(private val context: Context) {
     }
 
     fun setFacebookSessionActive(active: Boolean) {
-        sharedPrefs?.edit()?.putBoolean(KEY_FB_SESSION_ACTIVE, active)?.apply()
+        sharedPrefs?.edit()?.putBoolean(KEY_FB_SESSION_ACTIVE, active)?.commit()
     }
 
     fun hasValidFacebookSession(): Boolean {

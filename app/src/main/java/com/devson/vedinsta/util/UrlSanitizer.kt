@@ -77,6 +77,39 @@ object UrlSanitizer {
         return sanitizeInstagramUrl(resolved)
     }
 
+    data class StoryUrlParts(
+        val username: String?,
+        val highlightId: String?,
+        val storyId: String?,
+        val cleanUrl: String
+    )
+
+    fun extractStoryParts(url: String): StoryUrlParts? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+        val storyMatch = STORY_URL_REGEX.find(targetUrl) ?: return null
+        val storyMediaId = STORY_MEDIA_ID_REGEX.find(targetUrl)?.groupValues?.getOrNull(1)
+        val segment1 = storyMatch.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
+        val segment2 = storyMatch.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+        val isHighlight = targetUrl.contains("/stories/highlights/", ignoreCase = true)
+        return if (isHighlight) {
+            StoryUrlParts(
+                username = null,
+                highlightId = segment1,
+                storyId = segment2 ?: storyMediaId,
+                cleanUrl = sanitizeInstagramUrl(targetUrl)
+            )
+        } else {
+            StoryUrlParts(
+                username = segment1,
+                highlightId = null,
+                storyId = segment2 ?: storyMediaId,
+                cleanUrl = sanitizeInstagramUrl(targetUrl)
+            )
+        }
+    }
+
     /**
      * Safely strips all query parameters (e.g., ?igsh=...) and extracts the core post ID or shortcode.
      * Returns null for unresolved `/share/` redirect URLs so share tokens are not treated as shortcodes.
