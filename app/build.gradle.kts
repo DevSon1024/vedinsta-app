@@ -34,8 +34,8 @@ android {
         // Extractor Engine (.dex) Release Version
         // Bump these values and push/merge to `main` to auto-release .dex
         // =====================================================================
-        val engineVersionCode = 5
-        val engineVersionName = "1.0.5"
+        val engineVersionCode = 6
+        val engineVersionName = "1.0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("int", "BUNDLED_ENGINE_VERSION", engineVersionCode.toString())
