@@ -1,9 +1,9 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -21,12 +21,12 @@ val splitApks = !project.hasProperty("noSplits") && !gradle.startParameter.taskN
 
 android {
     namespace  = "com.devson.vedinsta"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.devson.vedinsta"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 115
         versionName = "1.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -95,40 +95,15 @@ android {
         }
     }
 
-    // APK output naming - VedInsta-v1.0.1-arm64-v8a-release.apk
-    applicationVariants.all {
-        val variant = this
-        variant.outputs.all {
-            val outputImpl = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            val abiName = outputImpl.filters.find { it.filterType == "ABI" }?.identifier ?: "universal"
-            outputFileName = "$appName-v${variant.versionName}-$abiName-${variant.buildType.name}.apk"
-        }
-    }
-
     // Compile options
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs = freeCompilerArgs + listOf(
-            "-opt-in=kotlin.RequiresOptIn",
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
-            "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
-            "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi"
-        )
-    }
-
     buildFeatures {
         compose = true
-    }
-
-    composeCompiler {
-        stabilityConfigurationFile.set(layout.projectDirectory.file("compose_stability_config.conf"))
+        resValues = true
     }
 
     // Packaging - strip unused licence/metadata files to reduce APK size
@@ -149,6 +124,38 @@ android {
     }
 
     ndkVersion = "27.0.12077973"
+}
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability_config.conf"))
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.addAll(
+            "-opt-in=kotlin.RequiresOptIn",
+            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
+            "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
+            "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+            "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi"
+        )
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val vName = variant.outputs.firstOrNull()?.versionName?.getOrElse("1.1.5") ?: "1.1.5"
+        variant.outputs.forEach { output ->
+            val abiName = output.filters
+                .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier ?: "universal"
+            if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
+                output.outputFileName.set("$appName-v$vName-$abiName-${variant.buildType}.apk")
+            }
+        }
+    }
 }
 
 // Dependencies

@@ -30,7 +30,7 @@ dependencies {
     compileOnly(libs.kotlinx.coroutines.core)
 }
 
-val buildExtractorDex by tasks.registering(JavaExec::class) {
+val buildExtractorDex = tasks.register<JavaExec>("buildExtractorDex") {
     group = "build"
     description = "Compiles :vedinsta-library and :extractor:facebook into a standalone extractors.dex"
 
