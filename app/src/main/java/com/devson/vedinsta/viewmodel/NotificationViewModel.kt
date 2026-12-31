@@ -32,6 +32,7 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 notificationDao.markStaleInProgressAsCancelled()
+                notificationDao.cleanupMediaFoundAndDuplicates()
                 com.devson.vedinsta.notification.VedInstaNotificationManager.getInstance(getApplication())
                     .cancelAllDownloadProgressNotifications()
             } catch (e: Exception) {

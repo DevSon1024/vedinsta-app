@@ -92,7 +92,9 @@ class JsonApiStrategy : PublicExtractionStrategy {
             }
 
             val htmlBody = response.body?.string() ?: throw IOException("Empty webpage response body")
-            if (response.request.url.encodedPath.contains("/accounts/login/") || htmlBody.contains("login_required")) {
+            if (response.request.url.encodedPath.contains("/accounts/login/") ||
+                htmlBody.contains("\"login_required\":true")
+            ) {
                 throw AuthRequiredException("Instagram redirected to login page.")
             }
 

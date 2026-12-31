@@ -246,6 +246,10 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
 
+            val normalizedSourceUrl = com.devson.vedinsta.util.UrlSanitizer
+                .normalizeUrlForDeduplication(sanitizedUrl)
+                .ifBlank { sanitizedUrl }
+
             // Persist the link to Room immediately BEFORE starting extraction
             val recordId = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 notificationDao.insertAndReturnId(
@@ -254,7 +258,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         message = sanitizedUrl,
                         type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
                         postUrl = sanitizedUrl,
-                        sourceUrl = sanitizedUrl,
+                        sourceUrl = normalizedSourceUrl,
                         status = com.devson.vedinsta.database.NotificationStatus.EXTRACTING,
                         platform = detectedPlatform.name
                     )
@@ -272,15 +276,15 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                 }
                 val isOpeningSelector = extractedPost.mediaList.size > 1
                 _extractionStage.value = ExtractionStage.SavingMedia(isOpeningSelector = isOpeningSelector)
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.SAVED,
-                        type = com.devson.vedinsta.database.NotificationType.SYSTEM_INFO,
-                        title = "Link Saved",
-                        message = "Found ${extractedPost.mediaList.size} item(s) from @${extractedPost.username}",
-                        postId = extractedPost.postId
-                    )
+                if (isOpeningSelector) {
+                    // Do not persist transient "Link Saved" / "Multiple Media Found" cards in Room;
+                    // a final COMPLETED or FAILED row is created only if the user starts downloading.
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        if (recordId > 0L) {
+                            notificationDao.deleteNotificationById(recordId)
+                        }
+                    }
+                    activeNotificationRecordId = -1L
                 }
                 _extractionState.value = ExtractionState.Success(extractedPost)
                 if (isOpeningSelector) {
@@ -308,15 +312,16 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                     e.message ?: "Post is private or unavailable"
                 }
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                    notificationDao.upsertFailureNotification(
+                        existingRecordId = recordId,
+                        sourceUrl = normalizedSourceUrl,
                         title = "Extraction Failed",
                         message = msg,
-                        errorDetail = e.message ?: msg
+                        errorDetail = e.message ?: msg,
+                        platform = detectedPlatform.name
                     )
                 }
+                activeNotificationRecordId = -1L
                 if (e.platform == MediaPlatform.FACEBOOK) {
                     _privateOrUnavailableMessage.value = msg
                 }
@@ -325,15 +330,16 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 val errorMessage = e.message ?: "Authentication required"
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                    notificationDao.upsertFailureNotification(
+                        existingRecordId = recordId,
+                        sourceUrl = normalizedSourceUrl,
                         title = "Login Required",
                         message = "Authentication required to access this link.",
-                        errorDetail = errorMessage
+                        errorDetail = errorMessage,
+                        platform = detectedPlatform.name
                     )
                 }
+                activeNotificationRecordId = -1L
                 _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 val securePrefs = com.devson.vedinsta.repository.SecurePreferences(getApplication())
@@ -356,15 +362,16 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: Exception) {
                 val errorMessage = e.message ?: "Extraction failed"
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                    notificationDao.upsertFailureNotification(
+                        existingRecordId = recordId,
+                        sourceUrl = normalizedSourceUrl,
                         title = "Extraction Failed",
                         message = errorMessage,
-                        errorDetail = e.stackTraceToString().take(500)
+                        errorDetail = e.stackTraceToString().take(500),
+                        platform = detectedPlatform.name
                     )
                 }
+                activeNotificationRecordId = -1L
                 _extractionStage.value = ExtractionStage.Idle
                 _extractionState.value = ExtractionState.Error(errorMessage)
                 

@@ -221,4 +221,23 @@ object UrlSanitizer {
 
         return targetUrl.substringBefore('?').substringBefore('#').trimEnd('/') + "/"
     }
+
+    /**
+     * Normalizes a URL for notification deduplication by stripping query parameters,
+     * fragments, and trailing slashes while canonicalizing Instagram URLs.
+     */
+    fun normalizeUrlForDeduplication(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+        val isInstagram = targetUrl.contains("instagram.com", ignoreCase = true) ||
+            targetUrl.contains("instagr.am", ignoreCase = true) ||
+            (STANDALONE_SHORTCODE_REGEX.matches(trimmed) && !trimmed.contains("http", ignoreCase = true))
+        val base = if (isInstagram) {
+            sanitizeInstagramUrl(targetUrl)
+        } else {
+            targetUrl
+        }
+        return base.substringBefore('?').substringBefore('#').trimEnd('/')
+    }
 }

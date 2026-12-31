@@ -98,6 +98,10 @@ class SharedLinkProcessingService : Service() {
                 initialSanitizedUrl
             }
 
+            val normalizedSourceUrl = com.devson.vedinsta.util.UrlSanitizer
+                .normalizeUrlForDeduplication(sanitizedUrl)
+                .ifBlank { sanitizedUrl }
+
             // Persist link immediately before any duplicate/quota/network work
             val recordId: Long = try {
                 if (existingRecordId > 0L) {
@@ -117,7 +121,7 @@ class SharedLinkProcessingService : Service() {
                             message = sanitizedUrl,
                             type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
                             postUrl = sanitizedUrl,
-                            sourceUrl = sanitizedUrl,
+                            sourceUrl = normalizedSourceUrl,
                             status = com.devson.vedinsta.database.NotificationStatus.EXTRACTING,
                             platform = detectedPlatform.name
                         )
@@ -150,6 +154,9 @@ class SharedLinkProcessingService : Service() {
                                 postId = duplicateShortcode
                             )
                         }
+                        if (normalizedSourceUrl.isNotBlank()) {
+                            notificationDao.deleteFailuresForUrl(normalizedSourceUrl, "$normalizedSourceUrl/")
+                        }
                         return@launch
                     }
                 }
@@ -160,16 +167,14 @@ class SharedLinkProcessingService : Service() {
                     if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
                         val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
                         notificationManager.showLinkError(msg)
-                        if (recordId > 0L) {
-                            notificationDao.updateLifecycleStatus(
-                                id = recordId,
-                                status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                                title = "Download Limit Reached",
-                                message = msg,
-                                errorDetail = msg
-                            )
-                        }
+                        notificationDao.upsertFailureNotification(
+                            existingRecordId = recordId,
+                            sourceUrl = normalizedSourceUrl,
+                            title = "Download Limit Reached",
+                            message = msg,
+                            errorDetail = msg,
+                            platform = detectedPlatform.name
+                        )
                         return@launch
                     }
                 }
@@ -220,72 +225,52 @@ class SharedLinkProcessingService : Service() {
                         }
                         SettingsViewModel.ACTION_OPEN_SELECTION -> {
                             if (recordId > 0L) {
-                                notificationDao.updateLifecycleStatus(
-                                    id = recordId,
-                                    status = com.devson.vedinsta.database.NotificationStatus.SAVED,
-                                    type = com.devson.vedinsta.database.NotificationType.SYSTEM_INFO,
-                                    title = "Link Saved",
-                                    message = "Select from $mediaCount items from @$username",
-                                    postId = postData.optString("shortcode", null)
-                                )
+                                notificationDao.deleteNotificationById(recordId)
                             }
                             notificationManager.showMultipleContentOptions(processedUrl, mediaCount, autoOpenSelection = true)
                         }
                         else -> {
                             if (recordId > 0L) {
-                                notificationDao.updateLifecycleStatus(
-                                    id = recordId,
-                                    status = com.devson.vedinsta.database.NotificationStatus.SAVED,
-                                    type = com.devson.vedinsta.database.NotificationType.SYSTEM_INFO,
-                                    title = "Multiple Media Found",
-                                    message = "Tap notification to choose from $mediaCount items",
-                                    postId = postData.optString("shortcode", null)
-                                )
+                                notificationDao.deleteNotificationById(recordId)
                             }
                             notificationManager.showMultipleContentOptions(processedUrl, mediaCount)
                         }
                     }
                 } else {
                     notificationManager.showLinkError("No media found in link.")
-                    if (recordId > 0L) {
-                        notificationDao.updateLifecycleStatus(
-                            id = recordId,
-                            status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                            title = "Shared Link Error",
-                            message = "No downloadable media found in shared link.",
-                            errorDetail = "mediaArray was empty"
-                        )
-                    }
+                    notificationDao.upsertFailureNotification(
+                        existingRecordId = recordId,
+                        sourceUrl = normalizedSourceUrl,
+                        title = "Shared Link Error",
+                        message = "No downloadable media found in shared link.",
+                        errorDetail = "mediaArray was empty",
+                        platform = detectedPlatform.name
+                    )
                 }
 
             } catch (e: com.devson.vedinsta.extractor.AuthRequiredException) {
                 Log.e(TAG, "AuthRequiredException processing link", e)
                 val securePrefs = com.devson.vedinsta.repository.SecurePreferences(applicationContext)
                 notificationManager.showPrivatePostNotification(sanitizedUrl, securePrefs.hasValidSession())
-                if (recordId > 0L) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                        title = "Private Post Detected",
-                        message = "Private or age-restricted content. Authentication required.",
-                        errorDetail = e.message ?: "Authentication required"
-                    )
-                }
+                notificationDao.upsertFailureNotification(
+                    existingRecordId = recordId,
+                    sourceUrl = normalizedSourceUrl,
+                    title = "Private Post Detected",
+                    message = "Private or age-restricted content. Authentication required.",
+                    errorDetail = e.message ?: "Authentication required",
+                    platform = detectedPlatform.name
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing link", e)
                 notificationManager.showLinkError("Error: ${e.message}")
-                if (recordId > 0L) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                        title = "Link Processing Failed",
-                        message = e.message ?: "Failed to fetch content for shared link",
-                        errorDetail = e.stackTraceToString().take(500)
-                    )
-                }
+                notificationDao.upsertFailureNotification(
+                    existingRecordId = recordId,
+                    sourceUrl = normalizedSourceUrl,
+                    title = "Link Processing Failed",
+                    message = e.message ?: "Failed to fetch content for shared link",
+                    errorDetail = e.stackTraceToString().take(500),
+                    platform = detectedPlatform.name
+                )
             } finally {
                 if (shouldStopSelf) {
                     stopSelfResult(startId)
@@ -311,6 +296,9 @@ class SharedLinkProcessingService : Service() {
             } else {
                 url
             }
+            val normalizedSourceUrl = com.devson.vedinsta.util.UrlSanitizer
+                .normalizeUrlForDeduplication(resolvedUrl)
+                .ifBlank { resolvedUrl }
             val recordId = if (existingRecordId > 0L) {
                 existingRecordId
             } else {
@@ -321,7 +309,7 @@ class SharedLinkProcessingService : Service() {
                             message = resolvedUrl,
                             type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
                             postUrl = resolvedUrl,
-                            sourceUrl = resolvedUrl,
+                            sourceUrl = normalizedSourceUrl,
                             status = com.devson.vedinsta.database.NotificationStatus.EXTRACTING,
                             platform = detectedPlatform.name
                         )
@@ -352,6 +340,9 @@ class SharedLinkProcessingService : Service() {
                                 postId = duplicateShortcode
                             )
                         }
+                        if (normalizedSourceUrl.isNotBlank()) {
+                            notificationDao.deleteFailuresForUrl(normalizedSourceUrl, "$normalizedSourceUrl/")
+                        }
                         return@launch
                     }
                 }
@@ -362,16 +353,14 @@ class SharedLinkProcessingService : Service() {
                     if (quotaStatus is DownloadQuotaManager.QuotaStatus.Exceeded) {
                         val msg = "You have already used more than your set up downloading limit. Please wait for the limit to reset before downloading again."
                         notificationManager.showLinkError(msg)
-                        if (recordId > 0L) {
-                            notificationDao.updateLifecycleStatus(
-                                id = recordId,
-                                status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                                title = "Download Limit Reached",
-                                message = msg,
-                                errorDetail = msg
-                            )
-                        }
+                        notificationDao.upsertFailureNotification(
+                            existingRecordId = recordId,
+                            sourceUrl = normalizedSourceUrl,
+                            title = "Download Limit Reached",
+                            message = msg,
+                            errorDetail = msg,
+                            platform = detectedPlatform.name
+                        )
                         return@launch
                     }
                 }
@@ -385,16 +374,14 @@ class SharedLinkProcessingService : Service() {
                 val shortcode = postData.optString("shortcode", "batch_${System.currentTimeMillis()}")
 
                 if (mediaArray == null || mediaArray.length() == 0) {
-                    if (recordId > 0L) {
-                        notificationDao.updateLifecycleStatus(
-                            id = recordId,
-                            status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                            title = "Download Failed",
-                            message = "No media found in link.",
-                            errorDetail = "mediaArray was empty"
-                        )
-                    }
+                    notificationDao.upsertFailureNotification(
+                        existingRecordId = recordId,
+                        sourceUrl = normalizedSourceUrl,
+                        title = "Download Failed",
+                        message = "No media found in link.",
+                        errorDetail = "mediaArray was empty",
+                        platform = detectedPlatform.name
+                    )
                     return@launch
                 }
 
@@ -435,29 +422,25 @@ class SharedLinkProcessingService : Service() {
                 Log.e(TAG, "AuthRequiredException in download all", e)
                 val securePrefs = com.devson.vedinsta.repository.SecurePreferences(applicationContext)
                 notificationManager.showPrivatePostNotification(url, securePrefs.hasValidSession())
-                if (recordId > 0L) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                        title = "Private Post Detected",
-                        message = "Private or age-restricted content. Authentication required.",
-                        errorDetail = e.message ?: "Authentication required"
-                    )
-                }
+                notificationDao.upsertFailureNotification(
+                    existingRecordId = recordId,
+                    sourceUrl = normalizedSourceUrl,
+                    title = "Private Post Detected",
+                    message = "Private or age-restricted content. Authentication required.",
+                    errorDetail = e.message ?: "Authentication required",
+                    platform = detectedPlatform.name
+                )
             } catch (e: Exception) {
                 Log.e(TAG, "Error in download all", e)
                 notificationManager.showLinkError("Batch download failed")
-                if (recordId > 0L) {
-                    notificationDao.updateLifecycleStatus(
-                        id = recordId,
-                        status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                        type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                        title = "Download Failed",
-                        message = e.message ?: "Batch download of shared post failed",
-                        errorDetail = e.stackTraceToString().take(500)
-                    )
-                }
+                notificationDao.upsertFailureNotification(
+                    existingRecordId = recordId,
+                    sourceUrl = normalizedSourceUrl,
+                    title = "Download Failed",
+                    message = e.message ?: "Batch download of shared post failed",
+                    errorDetail = e.stackTraceToString().take(500),
+                    platform = detectedPlatform.name
+                )
             } finally {
                 if (startId != -1) stopSelfResult(startId)
             }

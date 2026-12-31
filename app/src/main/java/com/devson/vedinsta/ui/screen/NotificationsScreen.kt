@@ -56,7 +56,7 @@ import com.devson.vedinsta.viewmodel.SettingsViewModel
 
 private enum class NotificationFilter(val label: String) {
     ALL("All"),
-    FAILED_SAVED("Failed & Saved"),
+    FAILED("Failed"),
     COMPLETED("Completed")
 }
 
@@ -92,25 +92,46 @@ fun NotificationsScreen(
     }
 
     val sortedNotifications = remember(notifications) {
-        notifications.sortedWith(
-            compareByDescending<NotificationEntity> {
-                it.status == NotificationStatus.EXTRACTING ||
-                    it.status == NotificationStatus.DOWNLOADING ||
-                    it.type == NotificationType.DOWNLOAD_PROGRESS ||
-                    it.type == NotificationType.DOWNLOAD_STARTED
-            }.thenByDescending {
-                it.timestamp
+        val sorted = notifications
+            .filter { item ->
+                item.status != NotificationStatus.SAVED &&
+                    !item.title.contains("Media Found", ignoreCase = true)
             }
-        )
+            .sortedWith(
+                compareByDescending<NotificationEntity> {
+                    it.status == NotificationStatus.EXTRACTING ||
+                        it.status == NotificationStatus.DOWNLOADING ||
+                        it.type == NotificationType.DOWNLOAD_PROGRESS ||
+                        it.type == NotificationType.DOWNLOAD_STARTED
+                }.thenByDescending {
+                    it.timestamp
+                }
+            )
+        val seenFailureKeys = HashSet<String>()
+        sorted.filter { item ->
+            val isFailure = item.status == NotificationStatus.FAILED ||
+                item.status == NotificationStatus.CANCELLED ||
+                item.type == NotificationType.DOWNLOAD_FAILED
+            if (!isFailure) {
+                true
+            } else {
+                val rawUrl = item.sourceUrl.ifBlank { item.postUrl.orEmpty() }
+                val normalized = com.devson.vedinsta.util.UrlSanitizer.normalizeUrlForDeduplication(rawUrl)
+                if (normalized.isBlank()) {
+                    true
+                } else {
+                    seenFailureKeys.add("${normalized.lowercase()}|${item.title.trim()}")
+                }
+            }
+        }
     }
 
     val filteredNotifications = remember(sortedNotifications, selectedFilter) {
         when (selectedFilter) {
             NotificationFilter.ALL -> sortedNotifications
-            NotificationFilter.FAILED_SAVED -> sortedNotifications.filter {
+            NotificationFilter.FAILED -> sortedNotifications.filter {
                 it.status == NotificationStatus.FAILED ||
                     it.status == NotificationStatus.CANCELLED ||
-                    it.status == NotificationStatus.SAVED ||
                     it.type == NotificationType.DOWNLOAD_FAILED
             }
             NotificationFilter.COMPLETED -> sortedNotifications.filter {

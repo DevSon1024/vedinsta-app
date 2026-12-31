@@ -566,6 +566,9 @@ class DownloadService : Service() {
                                     else if (!postId.startsWith("batch_") && !postId.startsWith("single_") && !postId.contains(" ") && !postId.contains("/")) "https://www.instagram.com/p/$postId/"
                                     else null
 
+                                val normalizedPUrl = pUrl?.let {
+                                    com.devson.vedinsta.util.UrlSanitizer.normalizeUrlForDeduplication(it)
+                                }.orEmpty()
                                 if (notificationRecordId > 0L) {
                                     db.notificationDao().updateLifecycleStatus(
                                         id = notificationRecordId,
@@ -586,6 +589,9 @@ class DownloadService : Service() {
                                         postUrl = pUrl,
                                         thumbnailPath = thumb
                                     )
+                                }
+                                if (normalizedPUrl.isNotBlank()) {
+                                    db.notificationDao().deleteFailuresForUrl(normalizedPUrl, "$normalizedPUrl/")
                                 }
                             } catch (e: Exception) {
                                 Log.e(TAG, "Failed to insert success batch notification in DB", e)
@@ -636,6 +642,9 @@ class DownloadService : Service() {
                             else null
 
                         val safeThumb = com.devson.vedinsta.ui.ThumbnailHelper.getSafeThumbnailPath(applicationContext, filePath)
+                        val normalizedPUrl = pUrl?.let {
+                            com.devson.vedinsta.util.UrlSanitizer.normalizeUrlForDeduplication(it)
+                        }.orEmpty()
                         if (notificationRecordId > 0L) {
                             db.notificationDao().updateLifecycleStatus(
                                 id = notificationRecordId,
@@ -656,6 +665,9 @@ class DownloadService : Service() {
                                 postUrl = pUrl,
                                 thumbnailPath = safeThumb
                             )
+                        }
+                        if (normalizedPUrl.isNotBlank()) {
+                            db.notificationDao().deleteFailuresForUrl(normalizedPUrl, "$normalizedPUrl/")
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to insert success single notification in DB", e)
@@ -737,18 +749,27 @@ class DownloadService : Service() {
                                         else if (!postId.startsWith("batch_") && !postId.startsWith("single_") && !postId.contains(" ") && !postId.contains("/")) "https://www.instagram.com/p/$postId/"
                                         else null
 
-                                    if (notificationRecordId > 0L) {
-                                        com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
-                                            .notificationDao()
-                                            .updateLifecycleStatus(
-                                                id = notificationRecordId,
-                                                status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                                                title = title,
-                                                message = msg,
-                                                errorDetail = errorMessage,
-                                                postId = postId
-                                            )
+                                    val dao = com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                                        .notificationDao()
+                                    if (!resolvedUrl.isNullOrBlank()) {
+                                        dao.upsertFailureNotification(
+                                            existingRecordId = notificationRecordId,
+                                            sourceUrl = resolvedUrl,
+                                            title = title,
+                                            message = msg,
+                                            errorDetail = errorMessage,
+                                            postId = postId
+                                        )
+                                    } else if (notificationRecordId > 0L) {
+                                        dao.updateLifecycleStatus(
+                                            id = notificationRecordId,
+                                            status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                                            type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                            title = title,
+                                            message = msg,
+                                            errorDetail = errorMessage,
+                                            postId = postId
+                                        )
                                     } else {
                                         notificationManager.addCustomNotification(
                                             title = title,
@@ -801,18 +822,27 @@ class DownloadService : Service() {
                             else if (!targetKey.startsWith("batch_") && !targetKey.startsWith("single_") && !targetKey.contains(" ") && !targetKey.contains("/")) "https://www.instagram.com/p/$targetKey/"
                             else null
 
-                        if (notificationRecordId > 0L) {
-                            com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
-                                .notificationDao()
-                                .updateLifecycleStatus(
-                                    id = notificationRecordId,
-                                    status = com.devson.vedinsta.database.NotificationStatus.FAILED,
-                                    type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
-                                    title = title,
-                                    message = msg,
-                                    errorDetail = errorMessage,
-                                    postId = targetKey
-                                )
+                        val dao = com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
+                            .notificationDao()
+                        if (!resolvedUrl.isNullOrBlank()) {
+                            dao.upsertFailureNotification(
+                                existingRecordId = notificationRecordId,
+                                sourceUrl = resolvedUrl,
+                                title = title,
+                                message = msg,
+                                errorDetail = errorMessage,
+                                postId = targetKey
+                            )
+                        } else if (notificationRecordId > 0L) {
+                            dao.updateLifecycleStatus(
+                                id = notificationRecordId,
+                                status = com.devson.vedinsta.database.NotificationStatus.FAILED,
+                                type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_FAILED,
+                                title = title,
+                                message = msg,
+                                errorDetail = errorMessage,
+                                postId = targetKey
+                            )
                         } else {
                             notificationManager.addCustomNotification(
                                 title = title,

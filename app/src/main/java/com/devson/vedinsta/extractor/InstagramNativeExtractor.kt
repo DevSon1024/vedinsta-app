@@ -360,6 +360,43 @@ object InstagramNativeExtractor {
         userQualityPreference: MediaQuality,
         thumbnailQualityPreference: ThumbnailQuality
     ): String? {
+        // 1. Try authenticated ?__a=1&__d=dis JSON endpoint first
+        try {
+            val a1Url = "https://www.instagram.com/p/$shortcode/?__a=1&__d=dis"
+            val jsonStr = performGetRequest(
+                urlStr = a1Url,
+                cookies = cookies,
+                userAgent = userAgent,
+                appId = appId,
+                timeoutSeconds = timeoutSeconds,
+                isAjax = true
+            )
+            if (jsonStr.trimStart().startsWith("{")) {
+                val data = JSONObject(jsonStr)
+                val items = data.optJSONArray("items")
+                if (items != null && items.length() > 0) {
+                    val item = items.getJSONObject(0)
+                    val username = item.optJSONObject("user")?.optString("username", "unknown") ?: "unknown"
+                    val caption = item.optJSONObject("caption")?.optString("text", "") ?: ""
+                    val mediaList = parseItems(data, userQualityPreference, thumbnailQualityPreference)
+                    if (mediaList.length() > 0) {
+                        return JSONObject().apply {
+                            put("status", "success")
+                            put("username", username)
+                            put("caption", caption)
+                            put("media", mediaList)
+                            put("media_count", mediaList.length())
+                            put("shortcode", shortcode)
+                        }.toString()
+                    }
+                }
+            }
+        } catch (e: InstagramRateLimitException) {
+            throw e
+        } catch (_: Exception) {
+            // Fall through to authenticated webpage HTML
+        }
+
         val isReel = url.contains("/reel/", ignoreCase = true) || url.contains("/reels/", ignoreCase = true)
         val pageUrls = if (isReel) {
             listOf("https://www.instagram.com/reel/$shortcode/", "https://www.instagram.com/p/$shortcode/")
@@ -373,9 +410,10 @@ object InstagramNativeExtractor {
                     cookies = cookies,
                     userAgent = userAgent,
                     appId = appId,
-                    timeoutSeconds = timeoutSeconds
+                    timeoutSeconds = timeoutSeconds,
+                    isDocument = true
                 )
-                if (html.isEmpty() || html.contains("\"login_required\"")) continue
+                if (html.isEmpty() || html.contains("\"login_required\":true")) continue
                 val extracted = JsonApiStrategy.parseWebpageHtml(
                     htmlBody = html,
                     shortcode = shortcode,
@@ -545,7 +583,8 @@ object InstagramNativeExtractor {
         timeoutSeconds: Int = 15,
         forceUserAgent: Boolean = false,
         isAjax: Boolean = false,
-        recordSuspensionOn429: Boolean = true
+        recordSuspensionOn429: Boolean = true,
+        isDocument: Boolean = false
     ): String {
         val url = URL(urlStr)
         val conn = url.openConnection() as HttpURLConnection
@@ -583,15 +622,19 @@ object InstagramNativeExtractor {
         }
 
         conn.setRequestProperty("User-Agent", finalUserAgent)
-        conn.setRequestProperty("X-IG-App-ID", finalAppId)
-        conn.setRequestProperty("X-CSRFToken", cookies["csrftoken"] ?: "")
-        conn.setRequestProperty("Referer", "https://www.instagram.com/")
+        if (!isDocument) {
+            conn.setRequestProperty("X-IG-App-ID", finalAppId)
+            conn.setRequestProperty("X-CSRFToken", cookies["csrftoken"] ?: "")
+            conn.setRequestProperty("Referer", "https://www.instagram.com/")
+        }
 
         val finalAcceptLanguage = if (customAcceptLanguage.isNotEmpty()) customAcceptLanguage else "en-US,en;q=0.9"
         conn.setRequestProperty("Accept-Language", finalAcceptLanguage)
 
-        val finalAsbdId = if (customXAsbdId.isNotEmpty()) customXAsbdId else "198387"
-        conn.setRequestProperty("X-ASBD-ID", finalAsbdId)
+        if (!isDocument) {
+            val finalAsbdId = if (customXAsbdId.isNotEmpty()) customXAsbdId else "198387"
+            conn.setRequestProperty("X-ASBD-ID", finalAsbdId)
+        }
 
         val isNativeMobileAppUa = finalUserAgent.startsWith("Instagram ", ignoreCase = true)
         if (!isNativeMobileAppUa) {
@@ -618,19 +661,26 @@ object InstagramNativeExtractor {
             conn.setRequestProperty("Sec-Ch-Ua", "\"Not_A Brand\";v=\"8\", \"Chromium\";v=\"$chromeVersion\", \"Google Chrome\";v=\"$chromeVersion\"")
         }
 
-        if (isAjax) {
-            conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            conn.setRequestProperty("Sec-Fetch-Dest", "empty")
-            conn.setRequestProperty("Sec-Fetch-Mode", "cors")
-            conn.setRequestProperty("Sec-Fetch-Site", "same-origin")
-            conn.setRequestProperty("Origin", "https://www.instagram.com")
+        if (isDocument) {
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+            conn.setRequestProperty("Sec-Fetch-Dest", "document")
+            conn.setRequestProperty("Sec-Fetch-Mode", "navigate")
+            conn.setRequestProperty("Sec-Fetch-Site", "none")
+        } else {
+            if (isAjax) {
+                conn.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                conn.setRequestProperty("Sec-Fetch-Dest", "empty")
+                conn.setRequestProperty("Sec-Fetch-Mode", "cors")
+                conn.setRequestProperty("Sec-Fetch-Site", "same-origin")
+                conn.setRequestProperty("Origin", "https://www.instagram.com")
+            }
+
+            // App Fingerprinting claim header
+            val savedClaim = securePrefs?.getXIgWwwClaim() ?: "0"
+            conn.setRequestProperty("X-IG-WWW-Claim", savedClaim)
+
+            conn.setRequestProperty("Accept", "*/*")
         }
-
-        // App Fingerprinting claim header
-        val savedClaim = securePrefs?.getXIgWwwClaim() ?: "0"
-        conn.setRequestProperty("X-IG-WWW-Claim", savedClaim)
-
-        conn.setRequestProperty("Accept", "*/*")
 
         val cookieString = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
         if (cookieString.isNotEmpty()) {

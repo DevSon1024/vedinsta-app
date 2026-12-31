@@ -74,7 +74,9 @@ class SecurePreferences(private val context: Context) {
             putString(KEY_SESSION_ID, sessionId)
             putString(KEY_CSRF_TOKEN, csrfToken)
             putString(KEY_DS_USER_ID, dsUserId)
-            apply()
+            putBoolean(KEY_SESSION_ACTIVE, true)
+            remove(KEY_SUSPENSION_EXPIRY)
+            commit()
         }
     }
 

@@ -158,7 +158,8 @@ class InstagramPlatformExtractor(
 
         val endpoints = listOf(
             "https://www.instagram.com/api/v1/media/$mediaId/info/" to true,
-            "https://i.instagram.com/api/v1/media/$mediaId/info/" to false
+            "https://i.instagram.com/api/v1/media/$mediaId/info/" to false,
+            "https://www.instagram.com/p/$shortcode/?__a=1&__d=dis" to true
         )
 
         for ((apiUrl, isSameOrigin) in endpoints) {
@@ -188,7 +189,6 @@ class InstagramPlatformExtractor(
                     )
                 }
                 if (response.code == 401 || response.code == 403) {
-                    sawAuthError = true
                     bridge.log(TAG, "Auth error ${response.code} on $apiUrl")
                     return@use
                 }
@@ -197,7 +197,7 @@ class InstagramPlatformExtractor(
                 }
 
                 val body = response.body?.string().orEmpty()
-                if (body.isEmpty()) return@use
+                if (body.isEmpty() || !body.trimStart().startsWith("{")) return@use
 
                 val root = JSONObject(body)
                 val items = root.optJSONArray("items") ?: return@use
@@ -244,9 +244,16 @@ class InstagramPlatformExtractor(
                 .build()
 
             client.newCall(pageRequest).execute().use { response ->
+                if (response.code == 401 || response.code == 403) {
+                    sawAuthError = true
+                    return@use
+                }
                 if (!response.isSuccessful) return@use
                 val html = response.body?.string().orEmpty()
-                if (html.isEmpty() || response.request.url.encodedPath.contains("/accounts/login/")) {
+                if (html.isEmpty() ||
+                    response.request.url.encodedPath.contains("/accounts/login/") ||
+                    html.contains("\"login_required\":true")
+                ) {
                     sawAuthError = true
                     return@use
                 }

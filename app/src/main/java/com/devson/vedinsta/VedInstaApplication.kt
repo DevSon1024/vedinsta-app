@@ -101,9 +101,9 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
         val router = UnifiedMediaRouter.getInstance(this)
         applicationScope.launch(Dispatchers.IO) {
             try {
-                AppDatabase.getDatabase(this@VedInstaApplication)
-                    .notificationDao()
-                    .markStaleInProgressAsCancelled()
+                val dao = AppDatabase.getDatabase(this@VedInstaApplication).notificationDao()
+                dao.markStaleInProgressAsCancelled()
+                dao.cleanupMediaFoundAndDuplicates()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to mark stale in-progress notifications as cancelled", e)
             }
