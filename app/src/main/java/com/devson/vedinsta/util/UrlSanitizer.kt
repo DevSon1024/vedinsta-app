@@ -1,14 +1,20 @@
 package com.devson.vedinsta.util
 
-import java.net.URI
+import java.net.URLDecoder
 
 object UrlSanitizer {
 
     private val URL_FINDER_REGEX = Regex("(https?://[^\\s]+)", RegexOption.IGNORE_CASE)
 
-    // Matches /p/, /reel/, /reels/, /tv/, /share/p/, /share/reel/ followed by the shortcode
+    // Matches /share/{token} and /share/{p|reel|reels|tv}/{token}
+    private val SHARE_REDIRECT_REGEX = Regex(
+        "(?:instagr\\.am|instagram\\.com)/share/(?:(?:p|reel|reels|tv)/)?([A-Za-z0-9_-]+)",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Matches /p/, /reel/, /reels/, /tv/ followed by the shortcode
     private val POST_OR_REEL_REGEX = Regex(
-        "(?:instagr\\.am|instagram\\.com)/(?:share/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)",
+        "(?:instagr\\.am|instagram\\.com)/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)",
         RegexOption.IGNORE_CASE
     )
 
@@ -24,8 +30,56 @@ object UrlSanitizer {
     // Standalone alphanumeric shortcode regex
     private val STANDALONE_SHORTCODE_REGEX = Regex("^[A-Za-z0-9_-]{8,25}$")
 
+    fun isInstagramShareRedirect(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+        return SHARE_REDIRECT_REGEX.containsMatchIn(targetUrl)
+    }
+
+    fun isValidInstagramUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        if (STANDALONE_SHORTCODE_REGEX.matches(trimmed) && !trimmed.contains("http", ignoreCase = true)) {
+            return true
+        }
+        val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+        return SHARE_REDIRECT_REGEX.containsMatchIn(targetUrl) ||
+            POST_OR_REEL_REGEX.containsMatchIn(targetUrl) ||
+            STORY_URL_REGEX.containsMatchIn(targetUrl) ||
+            STORY_MEDIA_ID_REGEX.containsMatchIn(targetUrl)
+    }
+
+    /**
+     * Extracts and decodes the canonical Instagram path from a login redirect URL such as
+     * `https://www.instagram.com/accounts/login/?next=%2Freel%2FABC123%2F`.
+     */
+    fun extractNextRedirectTarget(url: String): String? {
+        if (!url.contains("/accounts/login/", ignoreCase = true)) return null
+        val query = url.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        val nextParam = query.split('&')
+            .firstOrNull { it.startsWith("next=", ignoreCase = true) }
+            ?.substringAfter('=')
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val decoded = try {
+            URLDecoder.decode(nextParam, "UTF-8")
+        } catch (_: Exception) {
+            return null
+        }
+        val resolved = when {
+            decoded.startsWith("http://", ignoreCase = true) ||
+                decoded.startsWith("https://", ignoreCase = true) -> decoded
+            decoded.startsWith("/") -> "https://www.instagram.com$decoded"
+            else -> return null
+        }
+        return sanitizeInstagramUrl(resolved)
+    }
+
     /**
      * Safely strips all query parameters (e.g., ?igsh=...) and extracts the core post ID or shortcode.
+     * Returns null for unresolved `/share/` redirect URLs so share tokens are not treated as shortcodes.
      */
     fun extractBaseShortcode(url: String): String? {
         val trimmed = url.trim()
@@ -38,6 +92,11 @@ object UrlSanitizer {
 
         // Extract URL substring if embedded within surrounding text
         val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+
+        // Unresolved /share/ tokens are opaque redirect keys, not canonical media shortcodes
+        if (SHARE_REDIRECT_REGEX.containsMatchIn(targetUrl)) {
+            return null
+        }
 
         // 1. Check for standard post, reel, reels, or tv shortcode
         val postMatch = POST_OR_REEL_REGEX.find(targetUrl)
@@ -85,6 +144,13 @@ object UrlSanitizer {
         }
 
         val targetUrl = URL_FINDER_REGEX.find(trimmed)?.value ?: trimmed
+
+        // Preserve /share/ path cleanly while stripping tracking query params
+        val shareMatch = SHARE_REDIRECT_REGEX.find(targetUrl)
+        if (shareMatch != null) {
+            val cleanBase = targetUrl.substringBefore('?').substringBefore('#').trimEnd('/')
+            return "$cleanBase/"
+        }
 
         val postMatch = POST_OR_REEL_REGEX.find(targetUrl)
         if (postMatch != null) {
