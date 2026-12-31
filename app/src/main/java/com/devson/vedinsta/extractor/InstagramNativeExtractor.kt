@@ -89,9 +89,14 @@ object InstagramNativeExtractor {
             }
 
             val result = withTimeoutOrNull(30000L) {
-                if (url.contains("/stories/", ignoreCase = true)) {
+                val targetUrl = if (com.devson.vedinsta.util.UrlSanitizer.isInstagramShareRedirect(url)) {
+                    UnauthenticatedNetworkModule.resolveShareRedirectUrl(url)
+                } else {
+                    url
+                }
+                if (targetUrl.contains("/stories/", ignoreCase = true)) {
                     InstagramStoryExtractor.extractStory(
-                        url = url,
+                        url = targetUrl,
                         cookieFilePath = cookieFilePath,
                         userAgent = userAgent,
                         appId = appId,
@@ -100,7 +105,7 @@ object InstagramNativeExtractor {
                         thumbnailQualityPreference = thumbnailQualityPreference
                     )
                 } else {
-                    val sc = extractShortcode(url)
+                    val sc = extractShortcode(targetUrl)
                     val cookieFile = File(cookieFilePath)
                     val cookies = if (cookieFile.exists()) parseCookies(cookieFile).toMutableMap() else mutableMapOf()
                     if (!cookies.containsKey("sessionid") && securePrefs?.hasValidSession() == true) {

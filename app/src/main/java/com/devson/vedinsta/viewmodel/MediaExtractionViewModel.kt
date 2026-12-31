@@ -204,15 +204,30 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
         activeExtractionJob = viewModelScope.launch {
             _extractionStage.value = ExtractionStage.ResolvingLink(platformLabel)
             val extractedFirstUrl = mediaRouter.extractFirstUrl(urlOrShortcode) ?: urlOrShortcode.trim()
-            val sanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+            val initialSanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
                 extractedFirstUrl
             } else {
                 com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(extractedFirstUrl).ifBlank { extractedFirstUrl }
             }
+            val sanitizedUrl = if (detectedPlatform == MediaPlatform.INSTAGRAM &&
+                com.devson.vedinsta.util.UrlSanitizer.isInstagramShareRedirect(initialSanitizedUrl)
+            ) {
+                com.devson.vedinsta.extractor.UnauthenticatedNetworkModule.resolveShareRedirectUrl(initialSanitizedUrl)
+            } else {
+                initialSanitizedUrl
+            }
+            val effectiveTarget = if (detectedPlatform == MediaPlatform.INSTAGRAM &&
+                !com.devson.vedinsta.util.UrlSanitizer.isInstagramShareRedirect(sanitizedUrl)
+            ) {
+                sanitizedUrl
+            } else {
+                urlOrShortcode
+            }
+            lastExtractedUrl = effectiveTarget
 
             if (!forceDownload) {
-                val shortcode = mediaRouter.getCanonicalId(urlOrShortcode)
-                    ?: com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(urlOrShortcode)
+                val shortcode = mediaRouter.getCanonicalId(effectiveTarget)
+                    ?: com.devson.vedinsta.util.UrlSanitizer.extractBaseShortcode(effectiveTarget)
                 if (!shortcode.isNullOrBlank()) {
                     val existingPost = kotlinx.coroutines.withContext(Dispatchers.IO) {
                         postDao.getPostByShortcode(shortcode)
@@ -221,7 +236,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
                         _extractionStage.value = ExtractionStage.Idle
                         _duplicateLinkState.value = DuplicateLinkState.DuplicateFound(
                             sanitizedUrl = sanitizedUrl,
-                            originalInput = urlOrShortcode,
+                            originalInput = effectiveTarget,
                             existingPost = existingPost
                         )
                         return@launch
@@ -250,7 +265,7 @@ class MediaExtractionViewModel(application: Application) : AndroidViewModel(appl
             _chosenQualities.value = emptyMap()
             try {
                 _extractionStage.value = ExtractionStage.FetchingMedia(platformName = platformLabel)
-                val extractedPost = repository.fetchMedia(urlOrShortcode) { stage ->
+                val extractedPost = repository.fetchMedia(effectiveTarget) { stage ->
                     _extractionStage.value = stage
                 }
                 val isOpeningSelector = extractedPost.mediaList.size > 1

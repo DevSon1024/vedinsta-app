@@ -64,6 +64,12 @@ class InstagramPlatformExtractor(
             throw ExtractionException.UnsupportedUrl(url)
         }
 
+        val resolvedInputUrl = if (UrlSanitizer.isInstagramShareRedirect(url)) {
+            com.devson.vedinsta.extractor.UnauthenticatedNetworkModule.resolveShareRedirectUrl(url)
+        } else {
+            url
+        }
+
         val cookieFile = File(appContext.filesDir, "instagram_cookies.txt")
         val prefs = appContext.getSharedPreferences("VedInstaPrefs", Context.MODE_PRIVATE)
         val customUserAgent = prefs.getString("custom_user_agent", "") ?: ""
@@ -86,7 +92,7 @@ class InstagramPlatformExtractor(
 
         val resultJson = try {
             InstagramNativeExtractor.getMediaUrls(
-                url = url,
+                url = resolvedInputUrl,
                 cookieFilePath = cookieFile.absolutePath,
                 userAgent = customUserAgent,
                 appId = customIgAppId,
@@ -134,9 +140,9 @@ class InstagramPlatformExtractor(
         }
 
         val unifiedMedia = nodes.map { node -> mapNodeToUnified(node) }
-        val resolvedUrl = UrlSanitizer.sanitizeInstagramUrl(url).ifEmpty { url }
+        val resolvedUrl = UrlSanitizer.sanitizeInstagramUrl(resolvedInputUrl).ifEmpty { resolvedInputUrl }
         val postId = response.shortcode
-            ?: extractCanonicalId(url)
+            ?: extractCanonicalId(resolvedInputUrl)
             ?: "unknown"
 
         UnifiedPostResult(

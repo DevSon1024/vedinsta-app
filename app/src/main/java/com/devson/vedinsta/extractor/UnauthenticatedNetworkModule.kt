@@ -1,10 +1,14 @@
 package com.devson.vedinsta.extractor
 
+import com.devson.vedinsta.util.UrlSanitizer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
@@ -84,9 +88,55 @@ object UnauthenticatedNetworkModule {
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .cookieJar(cookieJar)
             .addInterceptor(headerInterceptor)
             .build()
+    }
+
+    /**
+     * Resolves Instagram `/share/...` redirect URLs on [Dispatchers.IO] to their canonical
+     * `/p/`, `/reel/`, or `/stories/` URL, including recovering `/accounts/login/?next=...` targets.
+     */
+    suspend fun resolveShareRedirectUrl(url: String): String = withContext(Dispatchers.IO) {
+        if (!UrlSanitizer.isInstagramShareRedirect(url)) {
+            return@withContext url
+        }
+        val cleanInput = UrlSanitizer.sanitizeInstagramUrl(url).ifBlank { url.trim() }
+        return@withContext try {
+            val request = Request.Builder()
+                .url(cleanInput)
+                .get()
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                val finalUrl = response.header("Location")
+                    ?.takeIf { response.isRedirect && it.isNotBlank() }
+                    ?: response.request.url.toString()
+
+                val loginTarget = UrlSanitizer.extractNextRedirectTarget(finalUrl)
+                if (!loginTarget.isNullOrBlank() && !UrlSanitizer.isInstagramShareRedirect(loginTarget)) {
+                    return@use loginTarget
+                }
+
+                if (!UrlSanitizer.isInstagramShareRedirect(finalUrl)) {
+                    UrlSanitizer.sanitizeInstagramUrl(finalUrl).ifBlank {
+                        finalUrl.substringBefore('?').substringBefore('#')
+                    }
+                } else {
+                    cleanInput
+                }
+            }
+        } catch (_: Exception) {
+            cleanInput
+        }
     }
 
     class InMemoryCookieJar : CookieJar {

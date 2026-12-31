@@ -1,8 +1,8 @@
 [versions]
 # Build toolchain
-agp     = "8.13.0"
-kotlin  = "2.0.21"
-ksp     = "2.0.21-1.0.28"
+agp     = "9.5.3"
+kotlin  = "2.5.0"
+ksp     = "2.3.16"
 
 # AndroidX
 coreKtx             = "1.17.0"
@@ -10,16 +10,16 @@ activityCompose     = "1.11.0"
 lifecycleRuntimeKtx = "2.9.4"
 lifecycleVm         = "2.9.4"
 documentfile        = "1.0.1"
-room                = "2.6.1"
-workManager         = "2.9.1"
+room                = "2.7.1"
+workManager         = "2.10.0"
 securityCrypto      = "1.1.0-alpha06"
 startupRuntime      = "1.2.0"
 
 # Compose
-composeBom          = "2025.05.01"
+composeBom          = "2026.02.01"
 graphicsShapes      = "1.0.1"
 material3Alpha      = "1.5.0-alpha04"  # LoadingIndicator requires 1.5.0-alpha04+
-navigationCompose   = "2.8.5"
+navigationCompose   = "2.9.0"
 
 # Image loading
 coil                = "2.7.0"
@@ -36,7 +36,7 @@ gson    = "2.11.0"
 orgJson = "20240303"
 
 # Coroutines
-coroutines          = "1.8.0"
+coroutines          = "1.10.1"
 
 # Testing
 junit               = "4.13.2"

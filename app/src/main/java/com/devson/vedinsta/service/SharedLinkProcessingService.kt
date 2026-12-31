@@ -85,10 +85,17 @@ class SharedLinkProcessingService : Service() {
             val notificationDao = db.notificationDao()
             val detectedPlatform = mediaRouter.detectPlatform(url)
             val extractedFirst = mediaRouter.extractFirstUrl(url) ?: url.trim()
-            val sanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
+            val initialSanitizedUrl = if (detectedPlatform == MediaPlatform.FACEBOOK) {
                 extractedFirst
             } else {
                 com.devson.vedinsta.util.UrlSanitizer.sanitizeInstagramUrl(extractedFirst).ifBlank { extractedFirst }
+            }
+            val sanitizedUrl = if (detectedPlatform == MediaPlatform.INSTAGRAM &&
+                com.devson.vedinsta.util.UrlSanitizer.isInstagramShareRedirect(initialSanitizedUrl)
+            ) {
+                com.devson.vedinsta.extractor.UnauthenticatedNetworkModule.resolveShareRedirectUrl(initialSanitizedUrl)
+            } else {
+                initialSanitizedUrl
             }
 
             // Persist link immediately before any duplicate/quota/network work
@@ -297,6 +304,13 @@ class SharedLinkProcessingService : Service() {
             val db = com.devson.vedinsta.database.AppDatabase.getDatabase(applicationContext)
             val notificationDao = db.notificationDao()
             val detectedPlatform = mediaRouter.detectPlatform(url)
+            val resolvedUrl = if (detectedPlatform == MediaPlatform.INSTAGRAM &&
+                com.devson.vedinsta.util.UrlSanitizer.isInstagramShareRedirect(url)
+            ) {
+                com.devson.vedinsta.extractor.UnauthenticatedNetworkModule.resolveShareRedirectUrl(url)
+            } else {
+                url
+            }
             val recordId = if (existingRecordId > 0L) {
                 existingRecordId
             } else {
@@ -304,10 +318,10 @@ class SharedLinkProcessingService : Service() {
                     notificationDao.insertAndReturnId(
                         com.devson.vedinsta.database.NotificationEntity(
                             title = "Extracting media...",
-                            message = url,
+                            message = resolvedUrl,
                             type = com.devson.vedinsta.database.NotificationType.DOWNLOAD_PROGRESS,
-                            postUrl = url,
-                            sourceUrl = url,
+                            postUrl = resolvedUrl,
+                            sourceUrl = resolvedUrl,
                             status = com.devson.vedinsta.database.NotificationStatus.EXTRACTING,
                             platform = detectedPlatform.name
                         )
@@ -320,7 +334,7 @@ class SharedLinkProcessingService : Service() {
             try {
                 notificationManager.cancelMultipleContentNotification()
 
-                val processedUrl = url
+                val processedUrl = resolvedUrl
 
                 // Check duplicate before batch processing
                 val duplicateShortcode = mediaRouter.getCanonicalId(processedUrl)

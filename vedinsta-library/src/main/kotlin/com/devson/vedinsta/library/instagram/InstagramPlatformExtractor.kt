@@ -21,6 +21,7 @@ import org.jsoup.Jsoup
 import java.io.IOException
 import java.math.BigInteger
 import java.net.URI
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /**
@@ -41,6 +42,10 @@ class InstagramPlatformExtractor(
 
         private val SCRIPT_SJS_REGEX = Regex("""<script[^>]*data-sjs[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
         private val APP_JSON_REGEX = Regex("""<script[^>]*type="application/json"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+        private val SHARE_REDIRECT_REGEX = Regex(
+            "(?:instagr\\.am|instagram\\.com)/share/(?:(?:p|reel|reels|tv)/)?([A-Za-z0-9_-]+)",
+            RegexOption.IGNORE_CASE
+        )
 
         private val publicCookieJar = object : CookieJar {
             private val store = HashMap<String, List<Cookie>>()
@@ -109,21 +114,27 @@ class InstagramPlatformExtractor(
             throw ExtractionException.UnsupportedUrl(url)
         }
 
-        val shortcode = extractShortcode(url)
+        val resolvedInputUrl = if (isInstagramShareRedirect(url)) {
+            resolveShareRedirectUrl(url)
+        } else {
+            url
+        }
+
+        val shortcode = extractShortcode(resolvedInputUrl)
         if (shortcode.isEmpty()) {
             throw ExtractionException.UnsupportedUrl(url)
         }
 
         val session = bridge.getInstagramSession()
         if (session != null) {
-            val authResult = tryAuthenticatedExtraction(url, shortcode, session.first, session.second)
+            val authResult = tryAuthenticatedExtraction(resolvedInputUrl, shortcode, session.first, session.second)
             if (authResult != null) {
                 return@withContext authResult
             }
             bridge.log(TAG, "Authenticated endpoints returned no items for $shortcode; falling back to public path")
         }
 
-        extractPublicWebpage(url, shortcode)
+        extractPublicWebpage(resolvedInputUrl, shortcode)
     }
 
     private fun tryAuthenticatedExtraction(
@@ -561,6 +572,68 @@ class InstagramPlatformExtractor(
             }
         }
         return n.toString()
+    }
+
+    private fun isInstagramShareRedirect(url: String): Boolean {
+        return SHARE_REDIRECT_REGEX.containsMatchIn(url.trim())
+    }
+
+    private fun extractNextRedirectTarget(url: String): String? {
+        if (!url.contains("/accounts/login/", ignoreCase = true)) return null
+        val query = url.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        val nextParam = query.split('&')
+            .firstOrNull { it.startsWith("next=", ignoreCase = true) }
+            ?.substringAfter('=')
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val decoded = try {
+            URLDecoder.decode(nextParam, "UTF-8")
+        } catch (_: Exception) {
+            return null
+        }
+        val resolved = when {
+            decoded.startsWith("http://", ignoreCase = true) ||
+                decoded.startsWith("https://", ignoreCase = true) -> decoded
+            decoded.startsWith("/") -> "https://www.instagram.com$decoded"
+            else -> return null
+        }
+        return resolved.substringBefore('?').substringBefore('#')
+    }
+
+    private fun resolveShareRedirectUrl(url: String): String {
+        val cleanInput = url.trim().substringBefore('?').substringBefore('#')
+        return try {
+            val request = Request.Builder()
+                .url(cleanInput)
+                .get()
+                .header("User-Agent", DEFAULT_UA)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val finalUrl = response.header("Location")
+                    ?.takeIf { response.isRedirect && it.isNotBlank() }
+                    ?: response.request.url.toString()
+
+                val loginTarget = extractNextRedirectTarget(finalUrl)
+                if (!loginTarget.isNullOrBlank() && !isInstagramShareRedirect(loginTarget)) {
+                    return@use loginTarget
+                }
+
+                if (!isInstagramShareRedirect(finalUrl)) {
+                    finalUrl.substringBefore('?').substringBefore('#')
+                } else {
+                    cleanInput
+                }
+            }
+        } catch (_: Exception) {
+            cleanInput
+        }
     }
 
     private fun extractCookieValue(cookieHeader: String, name: String): String {
