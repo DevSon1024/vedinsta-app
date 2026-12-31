@@ -146,6 +146,7 @@ jobs:
           fi
 
           SHA256=$(sha256sum "$DEX_PATH" | awk '{print $1}')
+          export DEX_SHA256="${SHA256}"
           echo "DEX_SHA256=${SHA256}" >> "$GITHUB_ENV"
 
           python3 - <<'PY'
