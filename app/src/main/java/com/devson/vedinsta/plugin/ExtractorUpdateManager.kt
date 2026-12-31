@@ -44,6 +44,8 @@ class ExtractorUpdateManager(
         private const val PREFS_NAME = "VedInstaExtractorPluginPrefs"
         private const val KEY_VERSION_CODE = "active_plugin_version_code"
         private const val KEY_VERSION_NAME = "active_plugin_version_name"
+        private const val KEY_LAST_AUTO_CHECK_MS = "last_auto_check_ms"
+        private const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
         private val httpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -124,7 +126,8 @@ class ExtractorUpdateManager(
                 }
 
                 val currentVersion = getInstalledVersionCode()
-                if (versionCode > currentVersion) {
+                val effectiveVersion = maxOf(currentVersion, DynamicExtractorLoader.BUNDLED_ENGINE_VERSION)
+                if (versionCode > effectiveVersion) {
                     onStageChanged(EngineUpdateStage.Idle)
                     CheckResult.UpdateAvailable(
                         ExtractorReleaseInfo(
@@ -138,7 +141,7 @@ class ExtractorUpdateManager(
                     )
                 } else {
                     onStageChanged(EngineUpdateStage.UpToDate)
-                    CheckResult.UpToDate(currentVersion)
+                    CheckResult.UpToDate(effectiveVersion)
                 }
             }
         } catch (e: IOException) {
@@ -306,5 +309,30 @@ class ExtractorUpdateManager(
             .commit()
         val targetRouter = router ?: UnifiedMediaRouter.getInstance(appContext)
         targetRouter.resetToBundled(lastError = null)
+    }
+
+    /**
+     * Checks GitHub Releases in the background (throttled to every 6 hours unless [force] is true)
+     * and automatically downloads + hot-swaps any newer `extractors.dex` that supersedes both
+     * the installed plugin and the APK's bundled engine version.
+     */
+    suspend fun syncWithRemoteIfNeeded(
+        force: Boolean = false,
+        router: UnifiedMediaRouter? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val lastCheck = prefs.getLong(KEY_LAST_AUTO_CHECK_MS, 0L)
+        if (!force && now - lastCheck < AUTO_CHECK_INTERVAL_MS) {
+            return@withContext false
+        }
+        prefs.edit().putLong(KEY_LAST_AUTO_CHECK_MS, now).apply()
+
+        when (val result = checkForUpdates()) {
+            is CheckResult.UpdateAvailable -> {
+                Log.i(TAG, "Auto-updating extractor engine to v${result.release.versionCode}")
+                downloadAndInstall(result.release, router = router) is InstallResult.Success
+            }
+            else -> false
+        }
     }
 }

@@ -5,17 +5,17 @@ permissions:
 
 on:
   push:
-    tags:
-      - 'engine-v*'
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       versionCode:
-        description: 'Numeric engine version code (e.g., 2)'
-        required: true
+        description: 'Numeric engine version code (leave blank to read engineVersionCode from app/build.gradle.kts)'
+        required: false
         type: string
       versionName:
-        description: 'Version name (e.g., 1.0.2)'
-        required: true
+        description: 'Version name (leave blank to read engineVersionName from app/build.gradle.kts)'
+        required: false
         type: string
       changelog:
         description: 'Changelog summary'
@@ -33,13 +33,95 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Resolve version metadata and check if release exists
+        id: meta
+        env:
+          INPUT_VERSION_CODE: ${{ inputs.versionCode }}
+          INPUT_VERSION_NAME: ${{ inputs.versionName }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
+          GH_TOKEN: ${{ secrets.LIBRARY_RELEASE_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.error, urllib.request
+
+          gradle_path = "app/build.gradle.kts"
+          with open(gradle_path, "r", encoding="utf-8") as f:
+              gradle_src = f.read()
+
+          m_code = re.search(r"val\s+engineVersionCode\s*=\s*(\d+)", gradle_src)
+          m_name = re.search(r'val\s+engineVersionName\s*=\s*"([^"]+)"', gradle_src)
+          gradle_code = int(m_code.group(1)) if m_code else 1
+          gradle_name = m_name.group(1) if m_name else f"1.0.{gradle_code}"
+
+          event_name = "${{ github.event_name }}"
+          raw_code = os.environ.get("INPUT_VERSION_CODE", "").strip()
+          raw_name = os.environ.get("INPUT_VERSION_NAME", "").strip()
+
+          version_code = int(raw_code) if (event_name == "workflow_dispatch" and raw_code) else gradle_code
+          version_name = raw_name if (event_name == "workflow_dispatch" and raw_name) else (
+              gradle_name if version_code == gradle_code else f"1.0.{version_code}"
+          )
+          changelog = os.environ.get("INPUT_CHANGELOG", "").strip() or "Updated Instagram & Facebook extractors"
+          tag_name = f"engine-v{version_code}"
+
+          release_exists = False
+          api_url = f"https://api.github.com/repos/DevSon1024/vedinsta-library/releases/tags/{tag_name}"
+          req = urllib.request.Request(api_url)
+          token = os.environ.get("GH_TOKEN", "").strip()
+          if token:
+              req.add_header("Authorization", f"Bearer {token}")
+          req.add_header("Accept", "application/vnd.github+json")
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  release_exists = (resp.status == 200)
+          except urllib.error.HTTPError as err:
+              if err.code != 404:
+                  print(f"Warning: GitHub API check returned HTTP {err.code}")
+
+          should_release = "true" if (event_name == "workflow_dispatch" or not release_exists) else "false"
+          print(f"Resolved engineVersionCode={version_code}, versionName={version_name}, tag={tag_name}, exists={release_exists}, should_release={should_release}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out_f:
+              out_f.write(f"should_release={should_release}\n")
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
+              env_f.write(f"VERSION_CODE={version_code}\n")
+              env_f.write(f"VERSION_NAME={version_name}\n")
+              env_f.write(f"TAG_NAME={tag_name}\n")
+              env_f.write(f"RESOLVED_CHANGELOG={changelog}\n")
+          PY
+
+      - name: Sync VedInstaPluginEntry.pluginVersion
+        if: steps.meta.outputs.should_release == 'true'
+        run: |
+          python3 - <<'PY'
+          import os, re
+
+          version_code = int(os.environ["VERSION_CODE"])
+          entry_path = "vedinsta-library/src/main/kotlin/com/devson/vedinsta/library/VedInstaPluginEntry.kt"
+          with open(entry_path, "r", encoding="utf-8") as f:
+              entry_src = f.read()
+
+          updated_src = re.sub(
+              r"(override\s+val\s+pluginVersion\s*:\s*Int\s*=\s*)\d+",
+              rf"\g<1>{version_code}",
+              entry_src,
+              count=1
+          )
+          with open(entry_path, "w", encoding="utf-8") as f:
+              f.write(updated_src)
+          print(f"Synced VedInstaPluginEntry.pluginVersion -> {version_code}")
+          PY
+
       - name: Set up JDK 17
+        if: steps.meta.outputs.should_release == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Android SDK build-tools and platform
+        if: steps.meta.outputs.should_release == 'true'
         run: |
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDK_MANAGER" ]; then
@@ -49,16 +131,13 @@ jobs:
           "$SDK_MANAGER" "build-tools;35.0.0" "platforms;android-36"
 
       - name: Build extractors.dex
+        if: steps.meta.outputs.should_release == 'true'
         run: |
           chmod +x gradlew
           ./gradlew :vedinsta-library:buildExtractorDex
 
-      - name: Resolve version metadata and generate version.json
-        env:
-          INPUT_VERSION_CODE: ${{ inputs.versionCode }}
-          INPUT_VERSION_NAME: ${{ inputs.versionName }}
-          INPUT_CHANGELOG: ${{ inputs.changelog }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+      - name: Generate version.json
+        if: steps.meta.outputs.should_release == 'true'
         run: |
           DEX_PATH="vedinsta-library/build/outputs/dex/extractors.dex"
           if [ ! -f "$DEX_PATH" ]; then
@@ -67,26 +146,7 @@ jobs:
           fi
 
           SHA256=$(sha256sum "$DEX_PATH" | awk '{print $1}')
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION_CODE="$INPUT_VERSION_CODE"
-            VERSION_NAME="$INPUT_VERSION_NAME"
-            CHANGELOG="$INPUT_CHANGELOG"
-          else
-            VERSION_CODE="${GITHUB_REF_NAME#engine-v}"
-            VERSION_NAME="1.0.${VERSION_CODE}"
-            CHANGELOG="Updated Instagram & Facebook extractors"
-          fi
-
-          TAG_NAME="engine-v${VERSION_CODE}"
-          DEX_SHA256="${SHA256}"
-
-          export VERSION_CODE VERSION_NAME TAG_NAME DEX_SHA256 CHANGELOG
-
-          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
-          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
-          echo "DEX_SHA256=${DEX_SHA256}" >> "$GITHUB_ENV"
+          echo "DEX_SHA256=${SHA256}" >> "$GITHUB_ENV"
 
           python3 - <<'PY'
           import json, os
@@ -98,7 +158,7 @@ jobs:
               "minContractVersion": 1,
               "dexUrl": f"https://github.com/DevSon1024/vedinsta-library/releases/download/{tag_name}/extractors.dex",
               "sha256": os.environ["DEX_SHA256"],
-              "changelog": os.environ.get("CHANGELOG") or "Updated Instagram & Facebook extractors"
+              "changelog": os.environ.get("RESOLVED_CHANGELOG") or "Updated Instagram & Facebook extractors"
           }
           with open("version.json", "w", encoding="utf-8") as f:
               json.dump(payload, f, indent=2)
@@ -108,6 +168,7 @@ jobs:
           cat version.json
 
       - name: Publish Extractor Engine Release
+        if: steps.meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           repository: DevSon1024/vedinsta-library

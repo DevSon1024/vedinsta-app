@@ -29,7 +29,16 @@ android {
         targetSdk = 37
         versionCode = 116
         versionName = "1.1.6"
+
+        // =====================================================================
+        // Extractor Engine (.dex) Release Version
+        // Bump these values and push/merge to `main` to auto-release .dex
+        // =====================================================================
+        val engineVersionCode = 5
+        val engineVersionName = "1.0.5"
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("int", "BUNDLED_ENGINE_VERSION", engineVersionCode.toString())
 
         vectorDrawables {
             useSupportLibrary = true
@@ -104,6 +113,7 @@ android {
     buildFeatures {
         compose = true
         resValues = true
+        buildConfig = true
     }
 
     // Packaging - strip unused licence/metadata files to reduce APK size

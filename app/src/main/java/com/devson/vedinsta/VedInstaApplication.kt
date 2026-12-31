@@ -108,6 +108,12 @@ class VedInstaApplication : Application(), ImageLoaderFactory {
                 Log.e(TAG, "Failed to mark stale in-progress notifications as cancelled", e)
             }
             router.loadDynamicPluginIfAvailable(this@VedInstaApplication)
+            try {
+                com.devson.vedinsta.plugin.ExtractorUpdateManager(this@VedInstaApplication)
+                    .syncWithRemoteIfNeeded(router = router)
+            } catch (e: Exception) {
+                Log.w(TAG, "Background extractor update check skipped: ${e.message}")
+            }
         }
     }
 

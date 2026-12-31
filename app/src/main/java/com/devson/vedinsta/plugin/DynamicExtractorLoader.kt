@@ -38,6 +38,8 @@ class DynamicExtractorLoader(context: Context) {
         private const val DEX_SUFFIX = ".dex"
         private const val ENTRY_CLASS_NAME = "com.devson.vedinsta.library.VedInstaPluginEntry"
 
+        val BUNDLED_ENGINE_VERSION: Int
+            get() = com.devson.vedinsta.BuildConfig.BUNDLED_ENGINE_VERSION
         const val PREFS_NAME = "VedInstaExtractorPluginPrefs"
         const val KEY_VERSION_CODE = "active_plugin_version_code"
         const val KEY_VERSION_NAME = "active_plugin_version_name"
@@ -235,6 +237,21 @@ class DynamicExtractorLoader(context: Context) {
             )
             val clazz = Class.forName(ENTRY_CLASS_NAME, true, loader)
             val plugin = clazz.getDeclaredConstructor().newInstance() as ExtractorPlugin
+
+            if (plugin.pluginVersion <= BUNDLED_ENGINE_VERSION) {
+                Log.i(
+                    TAG,
+                    "Bundled engine (v$BUNDLED_ENGINE_VERSION) supersedes installed DEX (v${plugin.pluginVersion}); auto-resetting to built-in"
+                )
+                deleteCorruptedDex(activeFile)
+                clearPersistedPluginMetadata()
+                return LoadResult(
+                    version = 0,
+                    extractors = createBundledExtractors(appContext),
+                    classLoaderName = appContext.classLoader.javaClass.simpleName,
+                    error = null
+                )
+            }
 
             if (plugin.minContractVersion > CURRENT_CONTRACT_VERSION) {
                 val msg = "Incompatible plugin contract v${plugin.minContractVersion} (host v$CURRENT_CONTRACT_VERSION)"
